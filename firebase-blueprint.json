@@ -1,0 +1,272 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated PawOps user profile document storing private account metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 100 },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "BootstrapMeta": {
+      "title": "BootstrapMeta",
+      "description": "One-time workspace initialization sentinel document.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "seeded": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "seeded", "createdAt"]
+    },
+    "Employee": {
+      "title": "Employee",
+      "description": "Staff member card with organizational hierarchy tier, status sign, and portrait photo.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "roleTitle": { "type": "string", "maxLength": 80 },
+        "hierarchyTier": { "type": "integer" },
+        "hierarchyLabel": {
+          "type": "string",
+          "enum": ["Director", "Store Manager", "Shift Lead", "Cat Care Specialist", "Retail Associate"]
+        },
+        "reportsTo": { "type": "string", "maxLength": 80 },
+        "status": {
+          "type": "string",
+          "enum": ["On Duty", "On Break", "Off Shift", "On Leave"]
+        },
+        "statusNote": { "type": "string", "maxLength": 160 },
+        "photoUrl": { "type": "string", "maxLength": 200000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "roleTitle", "hierarchyTier", "hierarchyLabel", "status", "createdAt", "updatedAt"]
+    },
+    "CatSuite": {
+      "title": "CatSuite",
+      "description": "Cat boarding suite card with guest instructions, client email, photo proof, and AI parent report.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["Occupied", "Vacant", "Cleaning"] },
+        "guestCat": { "type": "string", "maxLength": 80 },
+        "parentEmail": { "type": "string", "maxLength": 160 },
+        "careInstructions": { "type": "string", "maxLength": 360 },
+        "lastCheckAt": { "type": "string", "maxLength": 64 },
+        "lastAction": { "type": "string", "maxLength": 64 },
+        "photoUrl": { "type": "string", "maxLength": 250000 },
+        "aiReport": { "type": "string", "maxLength": 700 },
+        "logs": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+              "action": { "type": "string", "enum": ["Fed & Watered", "Litter Cleaned", "Play & Check"] },
+              "staff": { "type": "string", "maxLength": 80 },
+              "timestamp": { "type": "string", "maxLength": 64 },
+              "occurredAt": { "type": "string", "maxLength": 64 },
+              "recordedAt": { "type": "string", "maxLength": 64 },
+              "loggedByManager": { "type": "boolean" },
+              "managerName": { "type": "string", "maxLength": 80 }
+            },
+            "required": ["id", "action", "staff", "timestamp"]
+          }
+        },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "status", "lastCheckAt", "lastAction", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Pet retail or boarding equipment SKU with stock level and reorder threshold.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 100 },
+        "category": {
+          "type": "string",
+          "enum": ["Cat Food", "Litter", "Grooming", "Boarding Gear", "Accessories"]
+        },
+        "stock": { "type": "integer" },
+        "minThreshold": { "type": "integer" },
+        "photoUrl": { "type": "string", "maxLength": 250000 },
+        "verifiedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "category", "stock", "minThreshold", "verifiedAt", "createdAt", "updatedAt"]
+    },
+    "RosterTask": {
+      "title": "RosterTask",
+      "description": "Scheduled staff shift task with proxy and occurredAt audit fields.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "assignedTo": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20 },
+        "dueTime": { "type": "string", "maxLength": 16 },
+        "dueIso": { "type": "string", "maxLength": 64 },
+        "completed": { "type": "boolean" },
+        "completedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "occurredAt": { "type": ["string", "null"], "maxLength": 64 },
+        "recordedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "completedBy": { "type": "string", "maxLength": 80 },
+        "loggedByManager": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "title", "assignedTo", "date", "dueTime", "dueIso", "completed", "createdAt", "updatedAt"]
+    },
+    "HandoverEntry": {
+      "title": "HandoverEntry",
+      "description": "Shift handover note written by staff.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "staff": { "type": "string", "maxLength": 80 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "staff", "notes", "timestamp", "createdAt"]
+    },
+    "ActivityEntry": {
+      "title": "ActivityEntry",
+      "description": "Audit log entry for PawOps actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["suite", "inventory", "roster", "handover", "voice", "employee", "comms"] },
+        "message": { "type": "string", "maxLength": 240 },
+        "staff": { "type": "string", "maxLength": 80 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "type", "message", "staff", "timestamp", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Persisted multi-turn Gemini Ops Copilot message.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["user", "model"] },
+        "text": { "type": "string", "maxLength": 4000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "role", "text", "createdAt"]
+    },
+    "ShiftCheckIn": {
+      "title": "ShiftCheckIn",
+      "description": "Daily staff clock-in/clock-out record with backdated proxy logging metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "staffName": { "type": "string", "maxLength": 80 },
+        "date": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["Clocked In", "Clocked Out"] },
+        "clockInAt": { "type": "string", "maxLength": 64 },
+        "clockOutAt": { "type": "string", "maxLength": 64 },
+        "startNote": { "type": "string", "maxLength": 240 },
+        "occurredAt": { "type": "string", "maxLength": 64 },
+        "recordedAt": { "type": "string", "maxLength": 64 },
+        "loggedByManager": { "type": "boolean" },
+        "managerName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "staffName", "date", "status", "clockInAt", "createdAt", "updatedAt"]
+    },
+    "ClientTicket": {
+      "title": "ClientTicket",
+      "description": "Client inquiry triage record with Gemini draft reply and Human Action Required escalation flag.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "suiteId": { "type": "string", "maxLength": 64 },
+        "suiteName": { "type": "string", "maxLength": 80 },
+        "guestCat": { "type": "string", "maxLength": 80 },
+        "clientEmail": { "type": "string", "maxLength": 160 },
+        "inquiry": { "type": "string", "maxLength": 1200 },
+        "draftReply": { "type": "string", "maxLength": 2400 },
+        "status": { "type": "string", "enum": ["Auto-Replied", "Human Action Required", "Resolved"] },
+        "escalationReason": { "type": "string", "maxLength": 400 },
+        "escalationProbability": { "type": "number" },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "resolvedAt": { "type": ["string", "null"], "maxLength": 64 },
+        "handledBy": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "suiteId", "suiteName", "inquiry", "draftReply", "status", "timestamp", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account profile owned by userId."
+    },
+    "/users/{userId}/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/BootstrapMeta" },
+      "description": "Workspace initialization sentinel preventing repeat seeding."
+    },
+    "/users/{userId}/employees/{employeeId}": {
+      "schema": { "$ref": "#/entities/Employee" },
+      "description": "Employee hierarchy cards with portrait photos and live status signs."
+    },
+    "/users/{userId}/checkins/{checkInId}": {
+      "schema": { "$ref": "#/entities/ShiftCheckIn" },
+      "description": "Daily employee shift clock-in/clock-out records with proxy logging timestamps."
+    },
+    "/users/{userId}/suites/{suiteId}": {
+      "schema": { "$ref": "#/entities/CatSuite" },
+      "description": "Cat boarding suites for this user's PawOps workspace."
+    },
+    "/users/{userId}/inventory/{skuId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Retail and boarding equipment SKUs."
+    },
+    "/users/{userId}/roster/{taskId}": {
+      "schema": { "$ref": "#/entities/RosterTask" },
+      "description": "Scheduled staff shift tasks."
+    },
+    "/users/{userId}/handovers/{handoverId}": {
+      "schema": { "$ref": "#/entities/HandoverEntry" },
+      "description": "Shift handover notes."
+    },
+    "/users/{userId}/activity/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityEntry" },
+      "description": "Operations activity audit feed."
+    },
+    "/users/{userId}/chatMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Multi-turn Gemini Ops Copilot chat history."
+    },
+    "/users/{userId}/clientTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/ClientTicket" },
+      "description": "Client inquiries, auto-replies, and Human Action Required escalation tickets."
+    }
+  }
+}

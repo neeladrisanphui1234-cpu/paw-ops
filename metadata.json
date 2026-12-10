@@ -1,0 +1,6 @@
+{
+  "name": "PawOps — Pet Retail & Cat Boarding OS",
+  "description": "Mobile-first full-stack operations system for cat boarding suites, AI shelf inventory tracking, hands-free voice logging, staff rosters, and shift handovers.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

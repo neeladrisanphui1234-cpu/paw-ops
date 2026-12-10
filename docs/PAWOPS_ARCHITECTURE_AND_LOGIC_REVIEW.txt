@@ -1,0 +1,392 @@
+================================================================================
+PAWOPS — PET RETAIL & CAT BOARDING OPERATIONS SYSTEM (OS)
+COMPLETE PRODUCT, ARCHITECTURE & LOGIC REVIEW GUIDE (FOR DEEPSEEK REVIEW)
+================================================================================
+Generated: 2026-12-09
+Project: PawOps — Pet Retail & Cat Boarding OS
+Stack: React 19 + TypeScript + Vite + Tailwind CSS v4 + Express (Node/tsx)
+Cloud & AI: Firebase Auth + Cloud Firestore Enterprise + Google Workspace (Drive & Gmail APIs) + Google GenAI (@google/genai)
+
+--------------------------------------------------------------------------------
+1. WHAT PAWOPS IS & WHY IT WAS BUILT
+--------------------------------------------------------------------------------
+PawOps is a mobile-first, full-stack floor management and owner-visibility web
+application built specifically for hybrid pet retail stores that also operate
+in-house cat boarding suites.
+
+Core Operational Problems It Solves:
+1) Fragmented Floor Tracking: Small pet stores typically juggle paper clipboards
+   for cat feeding/litter checks, sticky notes for low retail stock, WhatsApp
+   chats for shift handovers, and spreadsheets for staff attendance. PawOps
+   unifies all of these into one zero-clutter operational interface.
+2) Staff Phone Outages & Retroactive Auditing: On a busy shop floor, staff phones
+   die, go offline, or get left in lockers. Without proxy logging, managers
+   cannot accurately record when a cat was actually fed or when an associate
+   arrived. PawOps separates "when the work happened" (occurredAt) from "when it
+   was typed into the system" (recordedAt) and badges proxy entries visibly.
+3) Pet-Parent Anxiety Without App Fatigue: Boarding clients want daily proof of
+   feeding, litter care, and photos of their cats—without having to download a
+   dedicated consumer app. PawOps generates warm AI-crafted report card emails
+   with suite photo proof and sends them directly via the store's Gmail.
+4) Client Message Overload vs. Urgent Escalation: Routine questions ("Did Miso
+   eat today?") waste staff time, while urgent messages ("I'm picking up early /
+   she skipped meds") must never be missed. PawOps uses calibrated AI decision
+   scoring to draft live-data answers for routine inquiries and raise red
+   "Human Action Required" alerts when manual intervention is needed.
+5) Non-Technical Owner Visibility & Backups: Store owners want an instant
+   green/red dashboard of business health, Excel-openable CSV spreadsheets of all
+   records, and 1-click ownership/backup of their entire source code & data in
+   Google Drive.
+
+--------------------------------------------------------------------------------
+2. HIGH-LEVEL ARCHITECTURE (HOW EVERYTHING CONNECTS)
+--------------------------------------------------------------------------------
+PawOps runs as a single Node.js/Express server (`server.ts`, port 3000) that
+serves both the REST/AI API (`/api/*`) and the React SPA (via Vite middleware in
+development or static `dist/` in production).
+
+A. Dual-Mode Data Persistence (Local Server DB + Firebase Cloud Firestore)
+   - Local / Preview Mode (Signed Out):
+     * Express reads/writes `data/pawops-db.json`, auto-seeded on first boot by
+       `server/seed.ts`.
+     * Browser also caches state in `localStorage['pawops_cache']` for instant
+       resilience if the server briefly drops.
+   - Cloud Sync Mode (Signed In via Verified Google Account):
+     * Firebase Authentication (`signInWithPopup` + GoogleAuthProvider) signs in
+       the store owner/staff.
+     * On first login for a UID, `bootstrapWorkspaceIfNeeded()` checks a
+       one-time sentinel doc `/users/{uid}/meta/bootstrap` and atomically batch-
+       seeds starter suites, inventory, employees, check-ins, roster tasks,
+       handovers, activity, and starter client ticket into Firestore.
+     * `subscribeWorkspace()` attaches real-time `onSnapshot` listeners (all
+       queries bounded with `limit(...)` for quota efficiency) across 8 sub-
+       collections under `/users/{uid}/...`.
+     * All mutations go through `src/services/firestoreSync.ts`, clamping strings,
+       enforcing schema rules, and routing any permission failures through
+       `handleFirestoreError()` with full diagnostic JSON (`OperationType`, path,
+       and auth metadata).
+
+B. Security Boundaries
+   - API Keys Stay Server-Side: `GEMINI_API_KEY` is never exposed to the client.
+     All Gemini AI calls execute exclusively inside `server.ts` `/api/ai/*`
+     endpoints.
+   - Manager / Admin PIN Gate:
+     * Default PIN `1234` (or `process.env.ADMIN_PIN`) is stored hashed using
+       `crypto.scryptSync` with a random 16-byte salt and verified via
+       `crypto.timingSafeEqual`.
+     * Successful PIN verification issues a 32-byte random Bearer session token
+       stored strictly in memory (`activeAdminSessions` Map, 12-hour TTL on the
+       server; React state `adminToken` in memory on client—never `localStorage`).
+     * Destructive or privileged actions (adding/deleting suites, changing low-
+       stock thresholds, deleting SKUs, assigning tasks, deleting employees,
+       changing the PIN) require `requireAdmin` middleware / `adminToken`.
+   - Google Workspace OAuth (Client-Side Popup Only):
+     * Requests Firebase Auth plus `https://www.googleapis.com/auth/drive.file`
+       and `https://www.googleapis.com/auth/gmail.send`.
+     * The OAuth access token (`cachedAccessToken`) is kept strictly in memory
+       inside `src/firebase.ts` (never persisted to `localStorage` or
+       `sessionStorage`). If expired or cleared on refresh, Workspace modals
+       show an inline 1-click "Sign In / Connect" prompt before sending/uploading.
+
+--------------------------------------------------------------------------------
+3. MODULE-BY-MODULE FUNCTIONAL & LOGIC BREAKDOWN
+--------------------------------------------------------------------------------
+
+MODULE 1: CAT BOARDING SUITES (`SuitesTab.tsx`, `SuiteDetailSheet.tsx`)
+- What it does:
+  * Displays boarding suites ("Cozy Cabin", "Sunlit Loft", etc.) with live status
+    pills (`Occupied`, `Vacant`, `Cleaning`), guest cat name, parent email, care
+    instructions, latest photo, and relative time since last check.
+  * 1-Tap Care Actions: Staff tap `Fed & Watered`, `Litter Cleaned`, or `Play &
+    Check`. Each action appends an entry to `suite.logs` (capped at the newest
+    20 entries to keep Firestore documents well under 1 MiB) and writes an entry
+    to the global `activity` audit feed.
+  * Photo Proof & Multimodal AI Pet-Parent Report Card:
+    - Staff capture or upload a photo; `compressImageFile()` in
+      `src/utils/imageUtils.ts` resizes and JPEG-compresses it client-side so it
+      stays well below Firestore field size bounds (`<= 250,000` chars).
+    - `POST /api/ai/pet-report` sends the base64 photo + suite care logs +
+      dietary notes to `gemini-4-hydrogen` to write a warm 2-sentence update.
+  * Direct Gmail Pet-Parent Report Card:
+    - Clicking "Email Daily Report" calls `POST /api/ai/client-email-draft`,
+      which formats recent care logs, feeding status, and AI summary into an
+      editable Subject + Body.
+    - A mandatory confirmation modal (`BottomSheet`) displays Recipient, Subject,
+      Body, and whether the captured suite photo will be attached.
+    - Confirming calls `sendGmailMessage()` (`src/services/googleWorkspace.ts`),
+      building an RFC 2822 `multipart/mixed` MIME payload (text/plain + base64
+      image attachment if available) base64url-encoded and sent via Gmail API
+      `POST https://gmail.googleapis.com/gmail/v1/users/me/messages/send`.
+
+MODULE 2: SHELF STOCK & RETAIL INVENTORY (`InventoryTab.tsx`, `SnapItemSheet.tsx`,
+`QuickRestockSheet.tsx`, `StockLevelsChart.tsx`)
+- What it does:
+  * Tracks retail SKUs across 5 categories (`Cat Food`, `Litter`, `Grooming`,
+    `Boarding Gear`, `Accessories`) with current stock and `minThreshold`.
+  * Items where `stock <= minThreshold` surface red low-stock badges and increment
+    the global `lowStockCount` KPI.
+  * 1-Tap +/- stock adjustments, shelf-count audit verification (`verifiedAt`),
+    and Recharts visualization (`StockLevelsChart`) comparing stock vs threshold.
+  * Snap-an-Item AI Scanner (`SnapItemSheet.tsx`):
+    - Staff snap a shelf product photo -> `POST /api/ai/identify-item` uses
+      `gemini-4-hydrogen` structured JSON output (`responseSchema`) to classify
+      the product name, category, and suggested stock/threshold before saving.
+
+MODULE 3: TEAM HIERARCHY, DAILY CHECK-IN & ROSTER (`RosterTab.tsx`,
+`DailyCheckInCard.tsx`, `EmployeeEditorSheet.tsx`)
+- What it does:
+  * Employee Hierarchy Cards:
+    - Supports 5 tiers: T1 `Director`, T2 `Store Manager`, T3 `Shift Lead`,
+      T4 `Cat Care Specialist`, T5 `Retail Associate`.
+    - Each card holds a compressed portrait photo (`photoUrl <= 200KB`), reporting
+      line (`reportsTo`), live status sign (`On Duty`, `On Break`, `Off Shift`,
+      `On Leave`), and status note. Cards auto-sort by hierarchy tier.
+  * Daily Staff Check-In (`DailyCheckInCard.tsx`):
+    - Staff select or confirm their identity, enter an optional "Start of Shift"
+      note (e.g., "Restocking litter aisle & morning feedings"), and clock in/out.
+    - Clocking in automatically flips the matching employee's hierarchy card sign
+      to `On Duty`; clocking out flips it to `Off Shift`.
+  * Scheduled Shift Tasks:
+    - Computes live status (`Upcoming`, `Due Soon`, `Overdue`, `Completed`) via
+      `getTaskStatus()` in `src/utils/timeUtils.ts` against `dueIso`.
+
+MODULE 4: MANAGER PROXY LOGGING & BACKDATED TIMESTAMPS (`ManagerProxyBar.tsx`,
+`AppContext.tsx`, `server.ts`)
+- Why it exists:
+  * If a staff member's phone dies or loses connectivity on the floor, a Manager
+    unlocks Admin PIN mode and logs actions on their behalf with the exact time
+    the work actually occurred.
+- How it works:
+  * When `isAdmin` is true, `<ManagerProxyBar />` renders persistently right
+    below the sticky top header with:
+    1) `Logging For: [Staff Dropdown]` (`proxyStaff`)
+    2) `Event Time` quick-picker (`Now`, `15m ago`, `30m ago`, `1h ago`, or
+       custom `HH:MM` time input—rolling back 1 day automatically if the chosen
+       `HH:MM` is in the future relative to current clock).
+  * `getEffectiveEventMeta()` computes:
+    - `actorStaff`: selected proxy staff member (or active staff)
+    - `occurredAt`: resolved backdated ISO timestamp (actual work time)
+    - `recordedAt`: exact `new Date().toISOString()` entry time
+    - `loggedByManager`: `true` whenever actor differs from logged-in manager
+      OR a backdate preset other than `'now'` is active
+    - `managerName`: manager who entered the record
+  * Server side mirrors this validation via `resolveEventIso()` (clamping
+    backdated timestamps up to 7 days in the past and <= 5 minutes in the
+    future so bad client clocks cannot corrupt timelines).
+  * Every proxied/backdated Daily Check-In, Suite Care Log, and Roster Task
+    completion displays a subtle amber `"Logged by Manager"` badge alongside
+    `occurredAt` clock time and preserves both `occurredAt` and `recordedAt` in
+    Firestore and CSV exports.
+
+MODULE 5: OPS AI COPILOT, CLIENT COMMS & SMART TICKET ESCALATION
+(`CopilotTab.tsx`, `VoiceOpsSheet.tsx`, `QuickActionDrawer.tsx`)
+Four segmented modes inside Ops AI:
+1) `Ops Chat`:
+   - Multi-turn conversational shift assistant powered by `gemini-4-hydrogen`
+     (`POST /api/ai/chat`).
+   - Automatically injects a compact live floor snapshot (occupied suites, low-
+     stock items, staff on duty, open tasks) as system instruction context.
+   - Persisted in Firestore `/users/{uid}/chatMessages/{messageId}` when signed
+     in, or local component state when signed out.
+2) `Client Comms`:
+   - Daily Pet-Parent Report Card Email launcher (select suite -> edit parent
+     email -> Gemini drafts email -> confirmation modal -> Gmail send).
+   - Incoming Client Inquiry Handler (`POST /api/ai/client-inquiry`):
+     * Step 1 — Calibrated Escalation Decision (`gemini-decision-1`, `v1beta`
+       `ai.decisions.create`):
+       - `yesNo` criterion: Is this an urgent complaint, health worry, early-
+         pickup change, or manual staff request vs routine status check?
+       - `score` criterion: 5-tier urgency rubric (0 = Routine feeding/play
+         question -> 4 = Emergency health symptom or complaint).
+       - Note: `server.ts` also checks deterministic urgent keywords (e.g.
+         vomit, emergency, early pickup, refund, complaint, medication) if the
+         Decisions API is unreachable or as an added safeguard, flagging
+         `Human Action Required` whenever `escalationProbability >= 0.55` or
+         urgent intent is detected.
+     * Step 2 — Contextual Reply Drafting (`gemini-4-hydrogen`):
+       - Reads the suite's actual care logs and guest instructions and writes a
+         grounded, honest reply.
+     * Output Ticket (`ClientTicket`):
+       - Saved with status `"Human Action Required"` (red alert badge + badge
+         counter on the Ops AI nav tab and Owner Master Summary) or
+         `"Auto-Replied"` (emerald badge).
+       - Staff can review/edit the draft reply, click `"Send Reply via Gmail"`
+         (with mandatory confirmation modal), and mark tickets `"Resolved"`.
+3) `Nearby Maps`:
+   - `POST /api/ai/maps-lookup` calls `gemini-4-hydrogen` with the `googleMaps`
+     tool enabled and optional browser GPS coordinates (`toolConfig.retrievalConfig.latLng`),
+     returning verified `groundingChunks` map links for 24/7 emergency vets,
+     pet pharmacies, and wholesale distributors.
+4) `Decision Triage`:
+   - `POST /api/ai/decision-triage` calls `gemini-decision-1` (`v1beta`) across 3
+     calibrated heads:
+     * `vetEscalation` (`yesNo`: escalate to veterinarian?)
+     * `assignedTier` (`choice`: route to Director / Store Manager / Shift Lead /
+       Cat Care Specialist / Retail Associate)
+     * `urgencyScore` (`score`: 0–4 store incident urgency rubric)
+5) Voice / Quick Ops (`VoiceOpsSheet.tsx`):
+   - Supports browser SpeechRecognition or recorded audio (`webm`/`mp4`), parsing
+     spoken floor updates into structured `suiteUpdates` + `inventoryDeductions`
+     via `gemini-4-hydrogen` JSON schema, previewed before applying.
+
+MODULE 6: OWNER MASTER SUMMARY, CSV EXPORTS & GOOGLE DRIVE CODE BACKUP
+(`HandoverTab.tsx`, `PinModal.tsx`, `DriveBackupModal.tsx`, `csvExport.ts`,
+`googleWorkspace.ts`)
+- Owner Master Summary Card (`HandoverTab.tsx`):
+  * High-contrast dark slate card (`bg-slate-950`) designed for instant owner
+    verification with large Green (`emerald`) / Red (`red`) health tiles:
+    1. Active Suites (`activeSuites / totalSuites`)
+    2. Low Stock Count (Green if `0`, Red if `> 0`)
+    3. Overdue Tasks (Green if `0`, Red if `> 0`)
+    4. Staff On Duty (Green if `> 0`, Red if `0`)
+  * Surfacing a red alert banner whenever `humanTicketsOpen > 0`.
+- One-Click Excel / CSV Export (`src/utils/csvExport.ts`):
+  * Generates 4 clean RFC-4180 CSV files prefixed with UTF-8 BOM (`\uFEFF`) so
+    Microsoft Excel opens UTF-8 characters cleanly without encoding glitches:
+    1. `pawops-suites-care-logs-YYYY-MM-DD.csv` (including Occurred At,
+       Recorded At, Logged By Manager, Manager Name)
+    2. `pawops-inventory-stock-YYYY-MM-DD.csv`
+    3. `pawops-staff-checkins-tasks-YYYY-MM-DD.csv`
+    4. `pawops-handover-audit-feed-YYYY-MM-DD.csv` (Handovers, Audit Feed,
+       and Client Tickets)
+- Save Code & Logic Files to Google Drive (`DriveBackupModal.tsx`,
+  `googleWorkspace.ts`, `GET /api/export/source-bundle`):
+  * Shows a mandatory preview/confirmation modal listing the 41 source, config,
+    blueprint, and security rule files plus optional live operations JSON.
+  * Creates a timestamped folder `PawOps Code & Logic Backup (...)` in the
+    user's Google Drive via `drive/v3/files` and uploads every individual file,
+    a combined `PAWOPS_ALL_CODE_AND_LOGIC.txt` archive, and optional live state
+    JSON via `multipart/related` uploads (in batches of 3 with live progress).
+  * Also offers 1-click local `.txt` download (`GET /api/export/all-code.txt`).
+
+--------------------------------------------------------------------------------
+4. FIRESTORE DATA MODEL & SECURITY RULES (`firebase-blueprint.json` &
+`firestore.rules`)
+--------------------------------------------------------------------------------
+All cloud data lives strictly under `/users/{userId}` with verified-email owner
+isolation (`isOwner(userId) || isAdmin()`):
+
+Collections:
+- `/users/{userId}` (UserProfile)
+- `/users/{userId}/meta/{metaId}` (BootstrapMeta — one-time seed sentinel)
+- `/users/{userId}/employees/{employeeId}` (Employee hierarchy + status cards)
+- `/users/{userId}/checkins/{checkInId}` (Daily ShiftCheckIns + proxy fields)
+- `/users/{userId}/suites/{suiteId}` (CatSuites + parentEmail + logs array)
+- `/users/{userId}/inventory/{skuId}` (InventoryItems + stock + minThreshold)
+- `/users/{userId}/roster/{taskId}` (RosterTasks + occurredAt/recordedAt)
+- `/users/{userId}/handovers/{handoverId}` (Append-only Shift Handovers)
+- `/users/{userId}/activity/{activityId}` (Append-only Operations Audit Feed)
+- `/users/{userId}/chatMessages/{messageId}` (Ops AI Copilot thread)
+- `/users/{userId}/clientTickets/{ticketId}` (Client Comms triage tickets)
+
+Hardened Security Controls in `firestore.rules`:
+- Default deny-all root match (`allow read, write: if false`).
+- `isVerifiedUser()` requires `request.auth != null` AND `email_verified == true`.
+- `isValidId()` restricts IDs to `^[a-zA-Z0-9_-]+$` (`<= 128` chars).
+- Strict `hasAll` + `hasOnly` field allowlists block shadow/ghost fields.
+- Backward-compatible optional field checks (`!('field' in data) || ...`) allow
+  older documents to read/update cleanly while validating new proxy fields.
+- Immutable fields (`id`, `ownerId`, `createdAt`) enforced on every update;
+  server timestamps (`request.time`) enforced on `createdAt` / `updatedAt`.
+- Terminal state lock on `checkins`: once `Clocked Out`, non-admins cannot
+  re-edit the record; non-admins can only update allowed diff keys.
+- `handovers` and `activity` are append-only (no client update/delete rules).
+
+--------------------------------------------------------------------------------
+5. BACKEND API ENDPOINTS SUMMARY (`server.ts`)
+--------------------------------------------------------------------------------
+State & Admin Auth:
+- GET    /api/state                    Returns full PawOpsState snapshot
+- POST   /api/admin/verify             Verifies 4-digit PIN -> Bearer token
+- POST   /api/admin/logout             Revokes Bearer token
+- POST   /api/admin/pin                Updates Manager PIN (Admin)
+
+Operations CRUD:
+- POST   /api/suites                   Create suite (Admin)
+- PATCH  /api/suites/:id               Update status, guestCat, parentEmail, photo, aiReport
+- POST   /api/suites/:id/care          Log care action (supports proxy & backdated occurredAt)
+- DELETE /api/suites/:id               Delete suite (Admin)
+- POST   /api/inventory                Add SKU
+- PATCH  /api/inventory/:id/stock      Increment/decrement stock
+- POST   /api/inventory/:id/verify     Mark shelf count verified
+- PATCH  /api/inventory/:id/photo      Update SKU photo
+- PATCH  /api/inventory/:id/threshold  Update minThreshold (Admin)
+- DELETE /api/inventory/:id            Delete SKU (Admin)
+- POST   /api/roster                   Assign task (Admin)
+- PATCH  /api/roster/:id/toggle        Toggle completion (supports proxy & occurredAt)
+- POST   /api/handovers                Log shift handover note
+- POST   /api/voice-ops/apply          Apply parsed suite & stock updates
+- POST   /api/employees                Create employee hierarchy card
+- PATCH  /api/employees/:id            Update employee card / status sign / photo
+- DELETE /api/employees/:id            Delete employee card (Admin)
+- POST   /api/checkins/clock-in        Clock in staff (supports proxy & occurredAt)
+- PATCH  /api/checkins/:id/clock-out   Clock out staff (supports proxy & occurredAt)
+- PATCH  /api/client-tickets/:id/resolve Resolve ClientTicket & update reply
+
+Gemini AI & Export Endpoints:
+- POST   /api/ai/pet-report            Multimodal suite photo -> 2-sentence parent update
+- POST   /api/ai/identify-item         Camera product photo -> SKU JSON extraction
+- POST   /api/ai/voice-ops             Audio/transcript -> structured suite/stock updates
+- POST   /api/ai/shift-briefing        Live state -> 3-bullet manager digest
+- POST   /api/ai/chat                  Multi-turn floor assistant (`gemini-4-hydrogen`)
+- POST   /api/ai/maps-lookup           Google Maps grounded search (`googleMaps` tool)
+- POST   /api/ai/decision-triage       Calibrated incident scoring (`gemini-decision-1`)
+- POST   /api/ai/client-email-draft    Draft daily Pet-Parent Report Card email
+- POST   /api/ai/client-inquiry        Triage inquiry (`gemini-decision-1`) + draft reply
+- GET    /api/export/source-bundle     JSON bundle of all 41 source & rules files
+- GET    /api/export/all-code.txt      Downloadable concatenated source archive (.txt)
+- GET    /api/export/architecture-review.txt  This detailed architecture & logic guide
+
+--------------------------------------------------------------------------------
+6. HONEST ARCHITECTURAL TRADE-OFFS & TOPICS FOR DEEPSEEK TO REVIEW
+--------------------------------------------------------------------------------
+When asking DeepSeek to audit this codebase and design, these areas are the
+most valuable to scrutinize:
+
+1) Tenancy Model (Single Owner Workspace vs. Multi-Staff Logins):
+   - Currently, all Firestore collections live under `/users/{uid}/...` owned by
+     the signed-in store owner/manager account (`isOwner(userId) || isAdmin()`).
+   - That provides airtight tenant isolation for single-owner stores or shared
+     store tablets, PLUS an in-app staff dropdown (`staffName`) for floor
+     attribution.
+   - Trade-off: If multiple staff members sign in on personal phones with
+     different Google accounts, each would currently get their own isolated
+     `/users/{uid}` workspace unless an invited `storeId` / RBAC membership
+     collection is introduced.
+
+2) Image Storage (Compressed Base64 in Firestore vs. Cloud Storage):
+   - Suite photos, SKU photos, and employee portraits are compressed client-side
+     and stored as JPEG data URLs (bounded at `<= 200KB–250KB` in
+     `firestore.rules`).
+   - Trade-off: Very fast to deploy with zero extra Storage bucket CORS setup,
+     but storing images in Firebase Cloud Storage + URLs would shrink Firestore
+     document sizes and read bandwidth if the catalog grows to hundreds of SKUs.
+
+3) Dual Persistence (Local Express JSON vs. Firestore Sync):
+   - Signed-out preview mode mutates `server.ts` (`data/pawops-db.json`);
+     signed-in cloud mode mutates Firestore directly via Web SDK while keeping
+     AI calls on `server.ts`.
+   - Trade-off: Notice that `AppContext` AI endpoints like `/api/ai/shift-briefing`
+     read `db.state` on the server unless live cloud snapshot is passed—whereas
+     `/api/ai/chat`, `/api/ai/client-email-draft`, and `/api/ai/client-inquiry`
+     already accept live state/logs directly from the client! Passing live state
+     into `/api/ai/shift-briefing` too is a clean future improvement.
+
+4) In-Memory OAuth Token Lifetime (1-Hour Google Access Token):
+   - Per security best practices, the Google Drive/Gmail OAuth access token is
+     never written to `localStorage` and lives only in memory (`src/firebase.ts`).
+   - Trade-off: If a user leaves the tab open > 60 minutes or refreshes, Gmail/
+     Drive actions detect `!workspaceToken` and prompt a fast 1-tap Google popup
+     re-auth. Catching `401 Unauthorized` from Drive/Gmail APIs to automatically
+     clear the expired token and trigger re-auth is a helpful hardening step.
+
+5) Automated Test Coverage:
+   - Currently verified via TypeScript (`tsc --noEmit`), Vite production build,
+     Firebase rules compilation/deploy, and live endpoint curl checks. Adding
+     Vitest unit tests (for `csvExport.ts`, `timeUtils.ts`, `resolveEventIso`)
+     and `@firebase/rules-unit-testing` emulator tests for `firestore.rules`
+     would strengthen regression protection before production scaling.
+
+================================================================================
+END OF PAWOPS ARCHITECTURE & LOGIC REVIEW GUIDE
+================================================================================

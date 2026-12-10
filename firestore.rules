@@ -1,0 +1,543 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Default Deny All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    // Strict per-tenant owner isolation (no cross-tenant bypass)
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isUtcIso(val) {
+      return val is string
+        && val.size() >= 20
+        && val.size() <= 32
+        && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$');
+    }
+
+    function isValidPhotoUrl(url, maxLen) {
+      return isStr(url, maxLen)
+        && (
+          url == '' ||
+          url.matches('^https://.*') ||
+          url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$') ||
+          url.matches('^/src/assets/images/[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png|webp)$')
+        );
+    }
+
+    function isValidSuiteLogEntry(entry) {
+      return entry is map
+        && entry.keys().hasAll(['id', 'action', 'staff', 'timestamp'])
+        && entry.keys().hasOnly([
+          'id', 'action', 'staff', 'timestamp', 'occurredAt', 'recordedAt', 'loggedByManager', 'managerName'
+        ])
+        && isValidId(entry.id)
+        && entry.action in ['Fed & Watered', 'Litter Cleaned', 'Play & Check']
+        && isNonEmptyStr(entry.staff, 80)
+        && isUtcIso(entry.timestamp)
+        && (!('occurredAt' in entry) || isUtcIso(entry.occurredAt))
+        && (!('recordedAt' in entry) || isUtcIso(entry.recordedAt))
+        && (!('loggedByManager' in entry) || entry.loggedByManager is bool)
+        && (!('managerName' in entry) || isStr(entry.managerName, 80));
+    }
+
+    function areValidSuiteLogs(logs) {
+      return logs is list
+        && logs.size() <= 20
+        && (logs.size() <= 0 || isValidSuiteLogEntry(logs[0]))
+        && (logs.size() <= 1 || isValidSuiteLogEntry(logs[1]))
+        && (logs.size() <= 2 || isValidSuiteLogEntry(logs[2]))
+        && (logs.size() <= 3 || isValidSuiteLogEntry(logs[3]))
+        && (logs.size() <= 4 || isValidSuiteLogEntry(logs[4]))
+        && (logs.size() <= 5 || isValidSuiteLogEntry(logs[5]))
+        && (logs.size() <= 6 || isValidSuiteLogEntry(logs[6]))
+        && (logs.size() <= 7 || isValidSuiteLogEntry(logs[7]))
+        && (logs.size() <= 8 || isValidSuiteLogEntry(logs[8]))
+        && (logs.size() <= 9 || isValidSuiteLogEntry(logs[9]))
+        && (logs.size() <= 10 || isValidSuiteLogEntry(logs[10]))
+        && (logs.size() <= 11 || isValidSuiteLogEntry(logs[11]))
+        && (logs.size() <= 12 || isValidSuiteLogEntry(logs[12]))
+        && (logs.size() <= 13 || isValidSuiteLogEntry(logs[13]))
+        && (logs.size() <= 14 || isValidSuiteLogEntry(logs[14]))
+        && (logs.size() <= 15 || isValidSuiteLogEntry(logs[15]))
+        && (logs.size() <= 16 || isValidSuiteLogEntry(logs[16]))
+        && (logs.size() <= 17 || isValidSuiteLogEntry(logs[17]))
+        && (logs.size() <= 18 || isValidSuiteLogEntry(logs[18]))
+        && (logs.size() <= 19 || isValidSuiteLogEntry(logs[19]));
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isNonEmptyStr(data.displayName, 100)
+        && isNonEmptyStr(data.email, 160)
+        && isStr(data.photoURL, 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBootstrapMeta(data, userId) {
+      return data.keys().hasAll(['ownerId', 'seeded', 'createdAt'])
+        && data.keys().hasOnly(['ownerId', 'seeded', 'createdAt'])
+        && data.ownerId == userId
+        && data.seeded == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEmployee(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'roleTitle', 'hierarchyTier',
+          'hierarchyLabel', 'reportsTo', 'status', 'statusNote',
+          'photoUrl', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'roleTitle', 'hierarchyTier',
+          'hierarchyLabel', 'reportsTo', 'status', 'statusNote',
+          'photoUrl', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isNonEmptyStr(data.name, 80)
+        && isNonEmptyStr(data.roleTitle, 80)
+        && (
+          (data.hierarchyLabel == 'Director' && data.hierarchyTier == 1) ||
+          (data.hierarchyLabel == 'Store Manager' && data.hierarchyTier == 2) ||
+          (data.hierarchyLabel == 'Shift Lead' && data.hierarchyTier == 3) ||
+          (data.hierarchyLabel == 'Cat Care Specialist' && data.hierarchyTier == 4) ||
+          (data.hierarchyLabel == 'Retail Associate' && data.hierarchyTier == 5)
+        )
+        && isStr(data.reportsTo, 80)
+        && data.status in ['On Duty', 'On Break', 'Off Shift', 'On Leave']
+        && isStr(data.statusNote, 160)
+        && isValidPhotoUrl(data.photoUrl, 200000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCheckIn(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'staffName', 'date', 'status',
+          'clockInAt', 'clockOutAt', 'startNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'staffName', 'date', 'status',
+          'clockInAt', 'clockOutAt', 'startNote',
+          'occurredAt', 'recordedAt', 'loggedByManager', 'managerName',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isNonEmptyStr(data.staffName, 80)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.status in ['Clocked In', 'Clocked Out']
+        && isUtcIso(data.clockInAt)
+        && (data.clockOutAt == '' || isUtcIso(data.clockOutAt))
+        && isStr(data.startNote, 240)
+        && (!('occurredAt' in data) || isUtcIso(data.occurredAt))
+        && (!('recordedAt' in data) || isUtcIso(data.recordedAt))
+        && (!('loggedByManager' in data) || data.loggedByManager is bool)
+        && (!('managerName' in data) || isStr(data.managerName, 80))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSuite(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'status', 'guestCat', 'careInstructions',
+          'lastCheckAt', 'lastAction', 'photoUrl', 'aiReport', 'logs',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'status', 'guestCat', 'parentEmail',
+          'careInstructions', 'lastCheckAt', 'lastAction', 'photoUrl',
+          'aiReport', 'logs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isNonEmptyStr(data.name, 80)
+        && data.status in ['Occupied', 'Vacant', 'Cleaning']
+        && isStr(data.guestCat, 80)
+        && (!('parentEmail' in data) || isStr(data.parentEmail, 160))
+        && isStr(data.careInstructions, 360)
+        && isUtcIso(data.lastCheckAt)
+        && data.lastAction in ['Fed & Watered', 'Litter Cleaned', 'Play & Check', 'Suite Ready', 'Suite created', 'Sanitized', 'Checked']
+        && isValidPhotoUrl(data.photoUrl, 250000)
+        && isStr(data.aiReport, 700)
+        && areValidSuiteLogs(data.logs)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventory(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'category', 'stock', 'minThreshold',
+          'photoUrl', 'verifiedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'category', 'stock', 'minThreshold',
+          'photoUrl', 'verifiedAt', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isNonEmptyStr(data.name, 100)
+        && data.category in ['Cat Food', 'Litter', 'Grooming', 'Boarding Gear', 'Accessories']
+        && data.stock is int && data.stock >= 0 && data.stock <= 10000
+        && data.minThreshold is int && data.minThreshold >= 1 && data.minThreshold <= 1000
+        && isValidPhotoUrl(data.photoUrl, 250000)
+        && isUtcIso(data.verifiedAt)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRosterTask(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'title', 'assignedTo', 'date', 'dueTime',
+          'dueIso', 'completed', 'completedAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'title', 'assignedTo', 'date', 'dueTime',
+          'dueIso', 'completed', 'completedAt',
+          'occurredAt', 'recordedAt', 'completedBy', 'loggedByManager',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isNonEmptyStr(data.title, 140)
+        && isNonEmptyStr(data.assignedTo, 80)
+        && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.dueTime.matches('^[0-9]{2}:[0-9]{2}$')
+        && isUtcIso(data.dueIso)
+        && data.completed is bool
+        && (data.completedAt == null || isUtcIso(data.completedAt))
+        && (!('occurredAt' in data) || data.occurredAt == null || isUtcIso(data.occurredAt))
+        && (!('recordedAt' in data) || data.recordedAt == null || isUtcIso(data.recordedAt))
+        && (!('completedBy' in data) || isStr(data.completedBy, 80))
+        && (!('loggedByManager' in data) || data.loggedByManager is bool)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHandover(data, userId) {
+      return data.keys().hasAll(['id', 'ownerId', 'staff', 'notes', 'timestamp', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'staff', 'notes', 'timestamp', 'createdAt'])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isNonEmptyStr(data.staff, 80)
+        && isNonEmptyStr(data.notes, 600)
+        && isUtcIso(data.timestamp)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidActivity(data, userId) {
+      return data.keys().hasAll(['id', 'ownerId', 'type', 'message', 'staff', 'timestamp', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'type', 'message', 'staff', 'timestamp', 'createdAt'])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && data.type in ['suite', 'inventory', 'roster', 'handover', 'voice', 'employee', 'comms']
+        && isNonEmptyStr(data.message, 240)
+        && isNonEmptyStr(data.staff, 80)
+        && isUtcIso(data.timestamp)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data, userId) {
+      return data.keys().hasAll(['id', 'ownerId', 'role', 'text', 'createdAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'role', 'text', 'createdAt'])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && data.role in ['user', 'model']
+        && isNonEmptyStr(data.text, 4000)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidClientTicket(data, userId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'suiteId', 'suiteName', 'guestCat', 'clientEmail',
+          'inquiry', 'draftReply', 'status', 'escalationReason',
+          'escalationProbability', 'timestamp', 'resolvedAt', 'handledBy',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'suiteId', 'suiteName', 'guestCat', 'clientEmail',
+          'inquiry', 'draftReply', 'status', 'escalationReason',
+          'escalationProbability', 'timestamp', 'resolvedAt', 'handledBy',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && data.ownerId == userId
+        && isStr(data.suiteId, 64)
+        && isNonEmptyStr(data.suiteName, 80)
+        && isStr(data.guestCat, 80)
+        && isStr(data.clientEmail, 160)
+        && isNonEmptyStr(data.inquiry, 1200)
+        && isNonEmptyStr(data.draftReply, 2400)
+        && data.status in ['Auto-Replied', 'Human Action Required', 'Resolved']
+        && isStr(data.escalationReason, 400)
+        && data.escalationProbability is number && data.escalationProbability >= 0 && data.escalationProbability <= 1
+        && isUtcIso(data.timestamp)
+        && (data.resolvedAt == null || isUtcIso(data.resolvedAt))
+        && isStr(data.handledBy, 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- /users/{userId} (PII Isolated & Strict Owner Isolation) ---
+    match /users/{userId} {
+      allow get: if isValidUid(userId) && isOwner(userId);
+      allow create: if isValidUid(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidUid(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoURL', 'updatedAt']);
+
+      // One-time bootstrap sentinel
+      match /meta/{metaId} {
+        allow get: if metaId == 'bootstrap' && isOwner(userId);
+        allow create: if metaId == 'bootstrap'
+          && isOwner(userId)
+          && isValidBootstrapMeta(incoming(), userId)
+          && incoming().createdAt == request.time;
+      }
+
+      // Employee hierarchy & status cards
+      match /employees/{employeeId} {
+        allow get: if isValidId(employeeId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(employeeId)
+          && isOwner(userId)
+          && incoming().id == employeeId
+          && isValidEmployee(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(employeeId)
+          && isOwner(userId)
+          && isValidEmployee(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'statusNote', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'roleTitle', 'hierarchyTier', 'hierarchyLabel',
+              'reportsTo', 'status', 'statusNote', 'photoUrl', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(employeeId) && isOwner(userId);
+      }
+
+      // Daily staff shift check-ins (with manager proxy & backdated time support)
+      match /checkins/{checkInId} {
+        allow get: if isValidId(checkInId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(checkInId)
+          && isOwner(userId)
+          && incoming().id == checkInId
+          && isValidCheckIn(incoming(), userId)
+          && incoming().status == 'Clocked In'
+          && incoming().clockOutAt == ''
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(checkInId)
+          && isOwner(userId)
+          && isValidCheckIn(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (existing().status == 'Clocked In'
+              && incoming().status == 'Clocked Out'
+              && isUtcIso(incoming().clockOutAt)
+              && incoming().clockOutAt >= existing().clockInAt
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'status', 'clockOutAt', 'occurredAt', 'recordedAt', 'loggedByManager', 'managerName', 'updatedAt'
+              ])) ||
+            (existing().status == 'Clocked In'
+              && incoming().diff(existing()).affectedKeys().hasOnly(['startNote', 'updatedAt']))
+          );
+        allow delete: if isValidId(checkInId) && isOwner(userId);
+      }
+
+      // Cat Boarding Suites
+      match /suites/{suiteId} {
+        allow get: if isValidId(suiteId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(suiteId)
+          && isOwner(userId)
+          && incoming().id == suiteId
+          && isValidSuite(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(suiteId)
+          && isOwner(userId)
+          && isValidSuite(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly(['lastCheckAt', 'lastAction', 'logs', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'guestCat', 'parentEmail', 'careInstructions', 'photoUrl', 'aiReport', 'updatedAt'])
+          );
+        allow delete: if isValidId(suiteId) && isOwner(userId);
+      }
+
+      // Retail & Boarding Inventory SKUs
+      match /inventory/{skuId} {
+        allow get: if isValidId(skuId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(skuId)
+          && isOwner(userId)
+          && incoming().id == skuId
+          && isValidInventory(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(skuId)
+          && isOwner(userId)
+          && isValidInventory(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            (incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt'])
+              && incoming().stock - existing().stock >= -500
+              && incoming().stock - existing().stock <= 500) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['verifiedAt', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['photoUrl', 'updatedAt']) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['minThreshold', 'updatedAt'])
+          );
+        allow delete: if isValidId(skuId) && isOwner(userId);
+      }
+
+      // Staff Roster Tasks
+      match /roster/{taskId} {
+        allow get: if isValidId(taskId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(taskId)
+          && isOwner(userId)
+          && incoming().id == taskId
+          && isValidRosterTask(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(taskId)
+          && isOwner(userId)
+          && isValidRosterTask(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'completed', 'completedAt', 'occurredAt', 'recordedAt', 'completedBy', 'loggedByManager', 'updatedAt'
+          ]);
+        allow delete: if isValidId(taskId) && isOwner(userId);
+      }
+
+      // Shift Handovers (append-only)
+      match /handovers/{handoverId} {
+        allow get: if isValidId(handoverId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(handoverId)
+          && isOwner(userId)
+          && incoming().id == handoverId
+          && isValidHandover(incoming(), userId)
+          && incoming().createdAt == request.time;
+      }
+
+      // Audit Activity Feed (append-only)
+      match /activity/{activityId} {
+        allow get: if isValidId(activityId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(activityId)
+          && isOwner(userId)
+          && incoming().id == activityId
+          && isValidActivity(incoming(), userId)
+          && incoming().createdAt == request.time;
+      }
+
+      // Gemini Ops Copilot Chat History
+      match /chatMessages/{messageId} {
+        allow get: if isValidId(messageId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(messageId)
+          && isOwner(userId)
+          && incoming().id == messageId
+          && isValidChatMessage(incoming(), userId)
+          && incoming().createdAt == request.time;
+        allow delete: if isValidId(messageId) && isOwner(userId);
+      }
+
+      // Client Comms & Smart Escalation Tickets
+      match /clientTickets/{ticketId} {
+        allow get: if isValidId(ticketId) && isOwner(userId);
+        allow list: if isOwner(userId) && resource.data.ownerId == userId && request.query.limit <= 500;
+        allow create: if isValidId(ticketId)
+          && isOwner(userId)
+          && incoming().id == ticketId
+          && isValidClientTicket(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ticketId)
+          && isOwner(userId)
+          && isValidClientTicket(incoming(), userId)
+          && incoming().id == existing().id
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && existing().status != 'Resolved'
+          && incoming().status == 'Resolved'
+          && isUtcIso(incoming().resolvedAt)
+          && (incoming().draftReply == existing().draftReply || existing().status == 'Human Action Required')
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolvedAt', 'handledBy', 'draftReply', 'updatedAt']);
+        allow delete: if isValidId(ticketId) && isOwner(userId);
+      }
+    }
+  }
+}
