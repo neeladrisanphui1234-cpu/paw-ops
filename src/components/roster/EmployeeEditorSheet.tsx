@@ -42,6 +42,7 @@ export default function EmployeeEditorSheet({
   const [status, setStatus] = useState<EmployeeStatus>('On Duty');
   const [statusNote, setStatusNote] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
+  const [imgError, setImgError] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -51,6 +52,7 @@ export default function EmployeeEditorSheet({
   useEffect(() => {
     if (!open) return;
     setConfirmDelete(false);
+    setImgError(false);
     if (employee) {
       setName(employee.name);
       setRoleTitle(employee.roleTitle);
@@ -80,6 +82,7 @@ export default function EmployeeEditorSheet({
     if (!file) return;
     try {
       const dataUrl = await compressImageFile(file, 360, 0.72);
+      setImgError(false);
       setPhotoUrl(dataUrl);
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Could not process photo', 'error');
@@ -149,8 +152,13 @@ export default function EmployeeEditorSheet({
         {/* Photo Upload & Live Camera Row */}
         <div className="flex items-center gap-4 p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800">
           <div className="w-18 h-18 rounded-2xl overflow-hidden bg-slate-200 dark:bg-slate-800 flex items-center justify-center shrink-0 border border-slate-200 dark:border-slate-700">
-            {photoUrl ? (
-              <img src={photoUrl} alt={name || 'Employee preview'} className="w-full h-full object-cover" />
+            {photoUrl && !imgError ? (
+              <img
+                src={photoUrl}
+                alt={name || 'Employee preview'}
+                onError={() => setImgError(true)}
+                className="w-full h-full object-cover"
+              />
             ) : (
               <User className="w-7 h-7 text-slate-400" />
             )}

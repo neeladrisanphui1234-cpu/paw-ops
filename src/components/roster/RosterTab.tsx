@@ -11,15 +11,17 @@ import {
   Pencil,
   UserPlus,
   ShieldCheck,
+  CalendarPlus,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { EmployeeCard, EmployeeStatus, TaskStatus } from '../../types';
 import { compressImageFile } from '../../utils/imageUtils';
-import { formatClockTime, getTaskStatus } from '../../utils/timeUtils';
+import { formatEventStamp, getLocalDateString, getTaskStatus } from '../../utils/timeUtils';
 import BottomSheet from '../ui/BottomSheet';
 import SkeletonCard from '../ui/SkeletonCard';
 import DailyCheckInCard from './DailyCheckInCard';
 import EmployeeEditorSheet, { EMPLOYEE_STATUSES } from './EmployeeEditorSheet';
+import GoogleCalendarCard, { type CalendarEventDraft } from './GoogleCalendarCard';
 
 const STATUS_STYLE: Record<TaskStatus, string> = {
   Upcoming: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
@@ -68,18 +70,14 @@ export default function RosterTab({ addTaskOpen, setAddTaskOpen }: RosterTabProp
   const [filter, setFilter] = useState<'All Staff' | 'My Tasks'>('All Staff');
   const [title, setTitle] = useState('');
   const [assignedTo, setAssignedTo] = useState(staffName);
-  const [date, setDate] = useState(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, '0');
-    const d = String(now.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  });
+  const [date, setDate] = useState(() => getLocalDateString());
   const [dueTime, setDueTime] = useState('18:00');
   const [submitting, setSubmitting] = useState(false);
 
   const [employeeSheetOpen, setEmployeeSheetOpen] = useState(false);
   const [editingEmployee, setEditingEmployee] = useState<EmployeeCard | null>(null);
+  const [calendarDraft, setCalendarDraft] = useState<CalendarEventDraft | null>(null);
+  const [brokenPhotoUrls, setBrokenPhotoUrls] = useState<Record<string, boolean>>({});
   const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [quickPhotoTargetId, setQuickPhotoTargetId] = useState<string | null>(null);
 
@@ -143,6 +141,12 @@ export default function RosterTab({ addTaskOpen, setAddTaskOpen }: RosterTabProp
     <div className="space-y-6">
       {/* 1. Daily Staff Check-In & Shift Note */}
       <DailyCheckInCard />
+
+      {/* 1b. Google Calendar Schedule & Event Sync */}
+      <GoogleCalendarCard
+        externalDraft={calendarDraft}
+        onClearExternalDraft={() => setCalendarDraft(null)}
+      />
 
       {/* 2. Team Hierarchy & Live Status Cards */}
       <section className="space-y-3.5">
@@ -209,10 +213,13 @@ export default function RosterTab({ addTaskOpen, setAddTaskOpen }: RosterTabProp
                     {/* Photo Avatar with 1-Tap Retake/Upload */}
                     <div className="relative shrink-0">
                       <div className="w-16 h-16 rounded-2xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center">
-                        {emp.photoUrl ? (
+                        {emp.photoUrl && !brokenPhotoUrls[emp.photoUrl] ? (
                           <img
                             src={emp.photoUrl}
                             alt={emp.name}
+                            onError={() =>
+                              setBrokenPhotoUrls((prev) => ({ ...prev, [emp.photoUrl]: true }))
+                            }
                             className="w-full h-full object-cover"
                           />
                         ) : (
@@ -411,7 +418,7 @@ export default function RosterTab({ addTaskOpen, setAddTaskOpen }: RosterTabProp
                         <>
                           <span aria-hidden="true">·</span>
                           <span className="text-emerald-600 dark:text-emerald-400">
-                            Done {formatClockTime(task.occurredAt || task.completedAt || '')}
+                            Done {formatEventStamp(task.occurredAt || task.completedAt || '')}
                           </span>
                         </>
                       )}
@@ -424,18 +431,40 @@ export default function RosterTab({ addTaskOpen, setAddTaskOpen }: RosterTabProp
                     </div>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => toggleTaskDone(task.id)}
-                    className={`min-h-[44px] shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap spring-press ${
-                      task.completed
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                        : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100'
-                    }`}
-                  >
-                    <Check className="w-4 h-4" />
-                    {task.completed ? 'Completed' : 'Mark Done'}
-                  </button>
+                  <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCalendarDraft({
+                          summary: `PawOps Shift Task: ${task.title}`,
+                          date: task.date,
+                          startTime: task.dueTime || '18:00',
+                          durationMins: 45,
+                          location: 'PawOps Cat Boarding & Retail Floor',
+                          attendeeEmail: '',
+                          description: `Assigned to ${task.assignedTo} · Task ID ${task.id}`,
+                        })
+                      }
+                      aria-label={`Sync ${task.title} to Google Calendar`}
+                      className="min-h-[40px] inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 hover:border-[#FC8019] hover:text-[#FC8019] whitespace-nowrap spring-press"
+                    >
+                      <CalendarPlus className="w-3.5 h-3.5" />
+                      Add to Cal
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => toggleTaskDone(task.id)}
+                      className={`min-h-[44px] shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap spring-press ${
+                        task.completed
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                          : 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100'
+                      }`}
+                    >
+                      <Check className="w-4 h-4" />
+                      {task.completed ? 'Completed' : 'Mark Done'}
+                    </button>
+                  </div>
                 </div>
               );
             })}

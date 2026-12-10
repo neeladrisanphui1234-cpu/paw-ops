@@ -12,12 +12,31 @@ export function formatRelativeTime(isoString?: string | null): string {
   return `${days}d ago`;
 }
 
+export function getLocalDateString(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 export function formatClockTime(isoString?: string | null): string {
   if (!isoString) return '';
   return new Date(isoString).toLocaleTimeString([], {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+export function formatEventStamp(isoString?: string | null): string {
+  if (!isoString) return '';
+  const d = new Date(isoString);
+  if (Number.isNaN(d.getTime())) return '';
+  const today = getLocalDateString();
+  const eventDay = getLocalDateString(d);
+  const timeStr = formatClockTime(isoString);
+  if (eventDay === today) return timeStr;
+  const dateLabel = d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return `${dateLabel}, ${timeStr}`;
 }
 
 export function getTaskStatus(task: RosterTask): TaskStatus {

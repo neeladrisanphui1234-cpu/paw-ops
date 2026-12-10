@@ -30,6 +30,7 @@ import type {
   ShiftCheckIn,
   SuiteLastAction,
 } from '../types';
+import { getLocalDateString } from '../utils/timeUtils';
 
 const HIERARCHY_TIER_MAP: Record<HierarchyLabel, number> = {
   Director: 1,
@@ -137,7 +138,7 @@ export async function bootstrapWorkspaceIfNeeded(uid: string, seed: PawOpsState)
           id,
           ownerId: uid,
           staffName: clampNonEmpty(ci.staffName, 80, 'Staff'),
-          date: clampNonEmpty(ci.date, 20, isoNow.split('T')[0]),
+          date: clampNonEmpty(ci.date, 20, getLocalDateString()),
           status: 'Clocked In',
           clockInAt: clampNonEmpty(ci.clockInAt, 64, isoNow),
           clockOutAt: '',
@@ -194,7 +195,7 @@ export async function bootstrapWorkspaceIfNeeded(uid: string, seed: PawOpsState)
           ownerId: uid,
           title: clampNonEmpty(task.title, 140, 'Shift Task'),
           assignedTo: clampNonEmpty(task.assignedTo, 80, 'Staff'),
-          date: clampNonEmpty(task.date, 20, new Date().toISOString().split('T')[0]),
+          date: clampNonEmpty(task.date, 20, getLocalDateString()),
           dueTime: clampNonEmpty(task.dueTime, 16, '18:00'),
           dueIso: clampNonEmpty(task.dueIso, 64, new Date().toISOString()),
           completed: Boolean(task.completed),
@@ -447,7 +448,7 @@ export async function fsClockIn(uid: string, checkIn: ShiftCheckIn): Promise<voi
       id,
       ownerId: uid,
       staffName: clampNonEmpty(checkIn.staffName, 80, 'Staff'),
-      date: clampNonEmpty(checkIn.date, 20, nowIso.split('T')[0]),
+      date: clampNonEmpty(checkIn.date, 20, getLocalDateString()),
       status: 'Clocked In',
       clockInAt: clampNonEmpty(checkIn.clockInAt, 64, nowIso),
       clockOutAt: '',
@@ -678,7 +679,7 @@ export async function fsCreateRosterTask(uid: string, task: RosterTask): Promise
       ownerId: uid,
       title: clampNonEmpty(task.title, 140, 'Shift Task'),
       assignedTo: clampNonEmpty(task.assignedTo, 80, 'Staff'),
-      date: clampNonEmpty(task.date, 20, new Date().toISOString().split('T')[0]),
+      date: clampNonEmpty(task.date, 20, getLocalDateString()),
       dueTime: clampNonEmpty(task.dueTime, 16, '18:00'),
       dueIso: clampNonEmpty(task.dueIso, 64, new Date().toISOString()),
       completed: Boolean(task.completed),

@@ -42,7 +42,7 @@ export function createInitialSeed(): PawOpsState {
         reportsTo: 'Founder / Director',
         status: 'On Duty',
         statusNote: 'Overseeing afternoon check-ins and supplier delivery',
-        photoUrl: '/src/assets/images/emp_meera_1796737775153.jpg',
+        photoUrl: '',
       },
       {
         id: 'EMP-02',
@@ -53,7 +53,7 @@ export function createInitialSeed(): PawOpsState {
         reportsTo: 'Meera Nair',
         status: 'On Duty',
         statusNote: 'Managing Suite 1 & Suite 2 afternoon care rounds',
-        photoUrl: '/src/assets/images/emp_aarav_1796737773821.jpg',
+        photoUrl: '',
       },
       {
         id: 'EMP-03',
@@ -64,7 +64,7 @@ export function createInitialSeed(): PawOpsState {
         reportsTo: 'Aarav Menon',
         status: 'On Break',
         statusNote: 'Back on floor at 2:30 PM for grooming & feeding prep',
-        photoUrl: '/src/assets/images/emp_priya_1796737774823.jpg',
+        photoUrl: '',
       },
     ],
     checkins: [

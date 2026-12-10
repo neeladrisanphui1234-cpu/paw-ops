@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Clock, LogIn, LogOut, StickyNote, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { formatClockTime } from '../../utils/timeUtils';
+import { formatEventStamp, getLocalDateString } from '../../utils/timeUtils';
 
 export default function DailyCheckInCard() {
   const {
@@ -17,7 +17,7 @@ export default function DailyCheckInCard() {
 
   const meta = getEffectiveEventMeta();
   const effectiveStaff = isAdmin ? meta.actorStaff : staffName;
-  const today = new Date().toISOString().split('T')[0];
+  const today = getLocalDateString();
 
   const todaysCheckIns = useMemo(() => {
     const list = data?.checkins || [];
@@ -66,7 +66,7 @@ export default function DailyCheckInCard() {
                 <span className="font-bold text-slate-800 dark:text-slate-200">
                   {effectiveStaff}
                 </span>{' '}
-                · <span className="font-mono tabular-nums">{formatClockTime(meta.occurredAt)}</span>
+                · <span className="font-mono tabular-nums">{formatEventStamp(meta.occurredAt)}</span>
               </p>
             </div>
             <span
@@ -88,7 +88,7 @@ export default function DailyCheckInCard() {
                     <Clock className="w-3.5 h-3.5" />
                     On shift since{' '}
                     <span className="font-mono tabular-nums">
-                      {formatClockTime(activeShiftForStaff.occurredAt || activeShiftForStaff.clockInAt)}
+                      {formatEventStamp(activeShiftForStaff.occurredAt || activeShiftForStaff.clockInAt)}
                     </span>
                     {activeShiftForStaff.loggedByManager && (
                       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
@@ -112,7 +112,7 @@ export default function DailyCheckInCard() {
                   className="min-h-[44px] shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold whitespace-nowrap spring-press disabled:opacity-60"
                 >
                   <LogOut className="w-4 h-4" />
-                  {meta.loggedByManager ? `Clock Out (${formatClockTime(meta.occurredAt)})` : 'Clock Out'}
+                  {meta.loggedByManager ? `Clock Out (${formatEventStamp(meta.occurredAt)})` : 'Clock Out'}
                 </button>
               </div>
             </div>
@@ -144,7 +144,7 @@ export default function DailyCheckInCard() {
                     {submitting
                       ? 'Clocking In...'
                       : meta.loggedByManager
-                        ? `Clock In (${formatClockTime(meta.occurredAt)})`
+                        ? `Clock In (${formatEventStamp(meta.occurredAt)})`
                         : 'Clock In'}
                   </button>
                 </div>
@@ -205,11 +205,11 @@ export default function DailyCheckInCard() {
                     </div>
 
                     <div className="text-right shrink-0 font-mono text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                      <div>In {formatClockTime(entry.clockInAt)}</div>
+                      <div>In {formatEventStamp(entry.clockInAt)}</div>
                       {entry.clockOutAt ? (
                         <div className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                           <CheckCircle2 className="w-3 h-3" />
-                          Out {formatClockTime(entry.clockOutAt)}
+                          Out {formatEventStamp(entry.clockOutAt)}
                         </div>
                       ) : (
                         <button

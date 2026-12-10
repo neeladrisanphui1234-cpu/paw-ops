@@ -81,21 +81,47 @@ async function uploadMultipartFileToDrive(
   return (await res.json()) as { id: string; name: string };
 }
 
-export async function fetchSourceBundle(): Promise<SourceBundleResponse> {
-  const res = await fetch('/api/export/source-bundle');
+export async function fetchSourceBundle(adminToken?: string | null): Promise<SourceBundleResponse> {
+  const headers: Record<string, string> = {};
+  if (adminToken) {
+    headers.Authorization = `Bearer ${adminToken}`;
+  }
+  const res = await fetch('/api/export/source-bundle', { headers });
   const json = (await res.json()) as SourceBundleResponse & { error?: string };
   if (!res.ok || !Array.isArray(json.files)) {
-    throw new Error(json.error || 'Could not gather source code bundle.');
+    throw new Error(json.error || 'Manager PIN required to export source code bundle.');
   }
   return json;
+}
+
+export async function downloadAllCodeTxt(adminToken: string): Promise<void> {
+  const res = await fetch('/api/export/all-code.txt', {
+    headers: {
+      Authorization: `Bearer ${adminToken}`,
+    },
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throw new Error(text.slice(0, 160) || 'Manager PIN required to download source archive.');
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'pawops-all-code-and-logic.txt';
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export async function saveCodeAndLogicToDrive(
   accessToken: string,
   stateSnapshot: PawOpsState | null,
-  onProgress?: (completed: number, total: number, currentFile: string) => void
+  onProgress?: (completed: number, total: number, currentFile: string) => void,
+  adminToken?: string | null
 ): Promise<DriveBackupResult> {
-  const bundle = await fetchSourceBundle();
+  const bundle = await fetchSourceBundle(adminToken);
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 16);
   const folderName = `PawOps Code & Logic Backup (${stamp})`;
 
@@ -295,3 +321,146 @@ export async function sendGmailMessage(
 
   return (await res.json()) as { id: string };
 }
+
+export interface CalendarEventItem {
+  id: string;
+  summary: string;
+  description?: string;
+  location?: string;
+  htmlLink?: string;
+  status?: string;
+  start?: {
+    dateTime?: string;
+    date?: string;
+    timeZone?: string;
+  };
+  end?: {
+    dateTime?: string;
+    date?: string;
+    timeZone?: string;
+  };
+}
+
+export async function listUpcomingCalendarEvents(
+  accessToken: string,
+  maxResults = 12
+): Promise<CalendarEventItem[]> {
+  const params = new URLSearchParams({
+    timeMin: new Date().toISOString(),
+    maxResults: String(Math.max(1, Math.min(50, maxResults))),
+    singleEvents: 'true',
+    orderBy: 'startTime',
+  });
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`,
+    {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  );
+
+  if (res.status === 401) {
+    clearCachedWorkspaceToken();
+    throw new WorkspaceTokenExpiredError();
+  }
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Google Calendar read failed (${res.status}): ${errText.slice(0, 180)}`);
+  }
+
+  const json = (await res.json()) as { items?: CalendarEventItem[] };
+  return Array.isArray(json.items) ? json.items : [];
+}
+
+export async function createCalendarEvent(
+  accessToken: string,
+  params: {
+    summary: string;
+    description?: string;
+    location?: string;
+    startIso: string;
+    endIso: string;
+    attendeeEmail?: string;
+  }
+): Promise<CalendarEventItem> {
+  const summary = params.summary.trim().slice(0, 200);
+  if (!summary) {
+    throw new Error('Event title is required.');
+  }
+
+  const startMs = Date.parse(params.startIso);
+  const endMs = Date.parse(params.endIso);
+  if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs <= startMs) {
+    throw new Error('Event end time must be after the start time.');
+  }
+
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const body: Record<string, unknown> = {
+    summary,
+    description: (params.description || '').trim().slice(0, 2000),
+    location: (params.location || '').trim().slice(0, 200),
+    start: { dateTime: new Date(startMs).toISOString(), timeZone },
+    end: { dateTime: new Date(endMs).toISOString(), timeZone },
+  };
+
+  const cleanAttendee = (params.attendeeEmail || '').replace(/[\r\n]+/g, '').trim();
+  if (cleanAttendee) {
+    if (!STRICT_EMAIL_RE.test(cleanAttendee)) {
+      throw new Error('Invalid attendee email address.');
+    }
+    body.attendees = [{ email: cleanAttendee }];
+  }
+
+  const res = await fetch('https://www.googleapis.com/calendar/v3/calendars/primary/events', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (res.status === 401) {
+    clearCachedWorkspaceToken();
+    throw new WorkspaceTokenExpiredError();
+  }
+
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Could not create Calendar event (${res.status}): ${errText.slice(0, 180)}`);
+  }
+
+  return (await res.json()) as CalendarEventItem;
+}
+
+export async function deleteCalendarEvent(accessToken: string, eventId: string): Promise<void> {
+  const cleanId = eventId.trim();
+  if (!cleanId) {
+    throw new Error('Calendar event ID is required.');
+  }
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(cleanId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    }
+  );
+
+  if (res.status === 401) {
+    clearCachedWorkspaceToken();
+    throw new WorkspaceTokenExpiredError();
+  }
+
+  if (!res.ok && res.status !== 204) {
+    const errText = await res.text();
+    throw new Error(`Could not delete Calendar event (${res.status}): ${errText.slice(0, 180)}`);
+  }
+}
+

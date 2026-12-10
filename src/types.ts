@@ -206,4 +206,4 @@ export type ActiveTab = 'suites' | 'inventory' | 'roster' | 'handover' | 'copilo
 
 export type TaskStatus = 'Upcoming' | 'Due Soon' | 'Overdue' | 'Completed';
 
-export type BackdatePreset = 'now' | '15m' | '30m' | '1h' | 'custom';
+export type BackdatePreset = 'now' | '15m' | '30m' | '1h' | '2h' | 'custom';

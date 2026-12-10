@@ -47,7 +47,7 @@ import type {
   SuiteStatus,
   VoiceOpsResult,
 } from '../types';
-import { getTaskStatus } from '../utils/timeUtils';
+import { getLocalDateString, getTaskStatus } from '../utils/timeUtils';
 
 export interface ToastMessage {
   id: string;
@@ -90,6 +90,7 @@ interface AppContextValue {
   setStaffName: (name: string) => void;
   staffOptions: string[];
   isAdmin: boolean;
+  adminToken: string | null;
   unlockAdmin: (pin: string) => Promise<{ ok: boolean; error?: string }>;
   lockAdmin: () => Promise<void>;
   changeAdminPin: (newPin: string) => Promise<{ ok: boolean; error?: string }>;
@@ -98,6 +99,8 @@ interface AppContextValue {
   setProxyStaff: (name: string) => void;
   backdatePreset: BackdatePreset;
   setBackdatePreset: (preset: BackdatePreset) => void;
+  customEventDate: string;
+  setCustomEventDate: (yyyyMmDd: string) => void;
   customEventTime: string;
   setCustomEventTime: (hhmm: string) => void;
   getEffectiveEventMeta: (overrideStaff?: string) => {
@@ -166,12 +169,6 @@ function shortUuid(): string {
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`.slice(0, 10);
 }
 
-function localYyyyMmDd(date = new Date()): string {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
-    date.getDate()
-  ).padStart(2, '0')}`;
-}
-
 function matchesStaffName(employeeName: string, staffName: string): boolean {
   const emp = employeeName.trim().toLowerCase();
   const staff = staffName.trim().toLowerCase();
@@ -179,17 +176,47 @@ function matchesStaffName(employeeName: string, staffName: string): boolean {
   return emp === staff || emp.split(' ')[0] === staff.split(' ')[0];
 }
 
-function computeOccurredIso(preset: BackdatePreset, customHhmm: string, now = new Date()): string {
+function computeOccurredIso(
+  preset: BackdatePreset,
+  customDate: string,
+  customHhmm: string,
+  now = new Date()
+): string {
   if (preset === 'now') return now.toISOString();
   if (preset === '15m') return new Date(now.getTime() - 15 * 60 * 1000).toISOString();
   if (preset === '30m') return new Date(now.getTime() - 30 * 60 * 1000).toISOString();
   if (preset === '1h') return new Date(now.getTime() - 60 * 60 * 1000).toISOString();
+  if (preset === '2h') return new Date(now.getTime() - 2 * 60 * 60 * 1000).toISOString();
   if (preset === 'custom' && /^\d{2}:\d{2}$/.test(customHhmm)) {
     const [hh, mm] = customHhmm.split(':').map(Number);
-    const target = new Date(now);
-    target.setHours(hh, mm, 0, 0);
-    if (target.getTime() > now.getTime() + 5 * 60 * 1000) {
-      target.setDate(target.getDate() - 1);
+    const dateMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(customDate.trim());
+    let target: Date;
+    if (dateMatch) {
+      target = new Date(
+        Number(dateMatch[1]),
+        Number(dateMatch[2]) - 1,
+        Number(dateMatch[3]),
+        hh,
+        mm,
+        0,
+        0
+      );
+      if (Number.isNaN(target.getTime())) {
+        return now.toISOString();
+      }
+      if (target.getTime() > now.getTime() + 5 * 60 * 1000) {
+        return now.toISOString();
+      }
+    } else {
+      target = new Date(now);
+      target.setHours(hh, mm, 0, 0);
+      if (target.getTime() > now.getTime() + 5 * 60 * 1000) {
+        target.setDate(target.getDate() - 1);
+      }
+    }
+    const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+    if (target.getTime() < now.getTime() - thirtyDaysMs) {
+      return new Date(now.getTime() - thirtyDaysMs).toISOString();
     }
     return target.toISOString();
   }
@@ -227,6 +254,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return localStorage.getItem('pawops_staff_name') || 'Meera Nair';
   });
   const [backdatePreset, setBackdatePreset] = useState<BackdatePreset>('now');
+  const [customEventDate, setCustomEventDate] = useState<string>(() => getLocalDateString());
   const [customEventTime, setCustomEventTime] = useState<string>(() => {
     const now = new Date();
     return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
@@ -290,7 +318,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (adminActive && proxyStaff.trim() ? proxyStaff.trim() : staffName);
 
       const occurredAt = adminActive
-        ? computeOccurredIso(backdatePreset, customEventTime, now)
+        ? computeOccurredIso(backdatePreset, customEventDate, customEventTime, now)
         : recordedAt;
 
       const isProxiedOrBackdated =
@@ -305,7 +333,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         managerName: isProxiedOrBackdated ? staffName : '',
       };
     },
-    [adminToken, proxyStaff, staffName, backdatePreset, customEventTime]
+    [adminToken, proxyStaff, staffName, backdatePreset, customEventDate, customEventTime]
   );
 
   const fetchServerState = useCallback(async (): Promise<PawOpsState | null> => {
@@ -460,7 +488,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setWorkspaceToken(accessToken);
       addToast(
         accessToken
-          ? `Signed in as ${user.displayName || user.email} · Drive & Gmail ready`
+          ? `Signed in as ${user.displayName || user.email} · Drive, Gmail & Calendar ready`
           : `Signed in as ${user.displayName || user.email} · Cloud sync active`
       );
       return accessToken;
@@ -1115,7 +1143,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           addToast('Admin PIN required to assign tasks', 'error');
           return false;
         }
-        const dateStr = task.date || localYyyyMmDd();
+        const dateStr = task.date || getLocalDateString();
         const dueIso = new Date(`${dateStr}T${task.dueTime || '18:00'}:00`).toISOString();
         const newTask = {
           id: `TSK-${shortUuid()}`,
@@ -1409,11 +1437,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const clockInShift = useCallback(
     async (startNote: string, targetStaffName?: string) => {
       const meta = getEffectiveEventMeta(targetStaffName);
-      const eventDate = new Date(meta.occurredAt);
-      const today = `${eventDate.getFullYear()}-${String(eventDate.getMonth() + 1).padStart(
-        2,
-        '0'
-      )}-${String(eventDate.getDate()).padStart(2, '0')}`;
+      const today = getLocalDateString(new Date(meta.occurredAt));
 
       if (useCloud && uid) {
         const alreadyOpen = (dataRef.current?.checkins || []).find(
@@ -1683,7 +1707,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [data?.employees, staffName]);
 
   const metrics = useMemo(() => {
-    const today = localYyyyMmDd();
+    const today = getLocalDateString();
     const clockedInToday = (data?.checkins || []).filter(
       (c) => c.status === 'Clocked In' && c.date === today
     ).length;
@@ -1718,6 +1742,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setStaffName,
         staffOptions,
         isAdmin: Boolean(adminToken),
+        adminToken,
         unlockAdmin,
         lockAdmin,
         changeAdminPin,
@@ -1725,6 +1750,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setProxyStaff,
         backdatePreset,
         setBackdatePreset,
+        customEventDate,
+        setCustomEventDate,
         customEventTime,
         setCustomEventTime,
         getEffectiveEventMeta,

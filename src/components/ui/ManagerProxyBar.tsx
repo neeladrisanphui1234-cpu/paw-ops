@@ -1,14 +1,15 @@
 import { Clock, ShieldCheck, UserCheck } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { BackdatePreset } from '../../types';
-import { formatClockTime } from '../../utils/timeUtils';
+import { formatEventStamp, getLocalDateString } from '../../utils/timeUtils';
 
 const PRESETS: Array<{ id: BackdatePreset; label: string }> = [
   { id: 'now', label: 'Now' },
   { id: '15m', label: '15m ago' },
   { id: '30m', label: '30m ago' },
   { id: '1h', label: '1h ago' },
-  { id: 'custom', label: 'HH:MM' },
+  { id: '2h', label: '2h ago' },
+  { id: 'custom', label: 'Date & Time' },
 ];
 
 export default function ManagerProxyBar() {
@@ -20,6 +21,8 @@ export default function ManagerProxyBar() {
     setProxyStaff,
     backdatePreset,
     setBackdatePreset,
+    customEventDate,
+    setCustomEventDate,
     customEventTime,
     setCustomEventTime,
     getEffectiveEventMeta,
@@ -30,6 +33,8 @@ export default function ManagerProxyBar() {
   const meta = getEffectiveEventMeta();
   const isProxyingOther = meta.actorStaff.toLowerCase() !== staffName.toLowerCase();
   const isBackdated = backdatePreset !== 'now';
+  const maxDate = getLocalDateString();
+  const minDate = getLocalDateString(new Date(Date.now() - 30 * 24 * 60 * 60 * 1000));
 
   return (
     <div className="bg-amber-50/90 dark:bg-[#1C2128] border-b border-amber-200/80 dark:border-slate-700 px-3 sm:px-4 lg:px-6 py-2">
@@ -82,13 +87,24 @@ export default function ManagerProxyBar() {
             </div>
 
             {backdatePreset === 'custom' && (
-              <input
-                type="time"
-                value={customEventTime}
-                onChange={(e) => setCustomEventTime(e.target.value)}
-                aria-label="Custom backdated event time"
-                className="min-h-[30px] px-2 py-0.5 rounded-lg border border-[#FC8019] bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-800 dark:text-slate-100 focus:outline-none"
-              />
+              <div className="inline-flex items-center gap-1">
+                <input
+                  type="date"
+                  min={minDate}
+                  max={maxDate}
+                  value={customEventDate}
+                  onChange={(e) => setCustomEventDate(e.target.value)}
+                  aria-label="Custom backdated event date"
+                  className="min-h-[30px] px-2 py-0.5 rounded-lg border border-[#FC8019] bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-800 dark:text-slate-100 focus:outline-none"
+                />
+                <input
+                  type="time"
+                  value={customEventTime}
+                  onChange={(e) => setCustomEventTime(e.target.value)}
+                  aria-label="Custom backdated event time"
+                  className="min-h-[30px] px-2 py-0.5 rounded-lg border border-[#FC8019] bg-white dark:bg-slate-900 text-xs font-mono font-bold text-slate-800 dark:text-slate-100 focus:outline-none"
+                />
+              </div>
             )}
           </div>
         </div>
@@ -96,7 +112,7 @@ export default function ManagerProxyBar() {
         <div className="text-[11px] font-mono tabular-nums text-slate-600 dark:text-slate-300">
           {isProxyingOther || isBackdated ? (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-[#FC8019]/15 text-[#FC8019] font-bold">
-              Logged by Manager · {meta.actorStaff} @ {formatClockTime(meta.occurredAt)}
+              Logged by Manager · {meta.actorStaff} @ {formatEventStamp(meta.occurredAt)}
             </span>
           ) : (
             <span>Real-time floor logging active</span>

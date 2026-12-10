@@ -14,10 +14,15 @@ import {
   Send,
   ShieldCheck,
   LogIn,
+  CalendarPlus,
 } from 'lucide-react';
 import BottomSheet from '../ui/BottomSheet';
 import { useApp } from '../../context/AppContext';
-import { sendGmailMessage, WorkspaceTokenExpiredError } from '../../services/googleWorkspace';
+import {
+  createCalendarEvent,
+  sendGmailMessage,
+  WorkspaceTokenExpiredError,
+} from '../../services/googleWorkspace';
 import type { CatSuite, SuiteStatus } from '../../types';
 import { compressImageFile } from '../../utils/imageUtils';
 import { formatClockTime, formatRelativeTime } from '../../utils/timeUtils';
@@ -54,6 +59,15 @@ export default function SuiteDetailSheet({ suite, onClose }: SuiteDetailSheetPro
   const [emailBody, setEmailBody] = useState('');
   const [sendingEmail, setSendingEmail] = useState(false);
 
+  // Google Calendar Appointment Confirmation State
+  const [calModalOpen, setCalModalOpen] = useState(false);
+  const [calTitle, setCalTitle] = useState('');
+  const [calDate, setCalDate] = useState('');
+  const [calTime, setCalTime] = useState('16:00');
+  const [calInviteEmail, setCalInviteEmail] = useState('');
+  const [calNotes, setCalNotes] = useState('');
+  const [savingCal, setSavingCal] = useState(false);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -63,6 +77,7 @@ export default function SuiteDetailSheet({ suite, onClose }: SuiteDetailSheetPro
       setCareInstructions(suite.careInstructions);
       setConfirmDelete(false);
       setEmailModalOpen(false);
+      setCalModalOpen(false);
     }
   }, [suite]);
 
@@ -217,6 +232,55 @@ export default function SuiteDetailSheet({ suite, onClose }: SuiteDetailSheetPro
       addToast(err instanceof Error ? err.message : 'Could not send Gmail message', 'error');
     } finally {
       setSendingEmail(false);
+    }
+  };
+
+  const openCalendarBooking = () => {
+    const now = new Date();
+    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+    setCalTitle(`PawOps Boarding · ${guestCat || suite.guestCat || suite.name} (${suite.name})`);
+    setCalDate(todayStr);
+    setCalTime('16:00');
+    setCalInviteEmail(parentEmail.trim() || suite.parentEmail || '');
+    setCalNotes(careInstructions.trim() || suite.careInstructions || '');
+    setCalModalOpen(true);
+  };
+
+  const handleConfirmCalendarEvent = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!calTitle.trim() || savingCal) return;
+    let token = workspaceToken;
+    if (!token) {
+      token = await signInWithGoogleAccount();
+      if (!token) return;
+    }
+    const startDate = new Date(`${calDate}T${calTime}:00`);
+    if (Number.isNaN(startDate.getTime())) {
+      addToast('Choose a valid date and time', 'error');
+      return;
+    }
+    const endDate = new Date(startDate.getTime() + 45 * 60 * 1000);
+    setSavingCal(true);
+    try {
+      await createCalendarEvent(token, {
+        summary: calTitle.trim(),
+        description: calNotes.trim(),
+        location: `PawOps Cat Boarding · ${suite.name}`,
+        startIso: startDate.toISOString(),
+        endIso: endDate.toISOString(),
+        attendeeEmail: calInviteEmail.trim() || undefined,
+      });
+      addToast(`Scheduled "${calTitle.trim()}" on Google Calendar`);
+      setCalModalOpen(false);
+    } catch (err) {
+      if (err instanceof WorkspaceTokenExpiredError) {
+        invalidateWorkspaceToken();
+      }
+      addToast(err instanceof Error ? err.message : 'Could not schedule Google Calendar event', 'error');
+    } finally {
+      setSavingCal(false);
     }
   };
 
@@ -449,6 +513,15 @@ export default function SuiteDetailSheet({ suite, onClose }: SuiteDetailSheetPro
               </div>
             </div>
           )}
+
+          <button
+            type="button"
+            onClick={openCalendarBooking}
+            className="w-full min-h-[42px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 hover:border-[#FC8019] text-xs font-bold text-slate-700 dark:text-slate-200 spring-press"
+          >
+            <CalendarPlus className="w-4 h-4 text-[#FC8019]" />
+            Schedule Boarding Check-In / Pickup on Google Calendar
+          </button>
         </div>
 
         {/* Recent Suite Logs */}
@@ -607,6 +680,96 @@ export default function SuiteDetailSheet({ suite, onClose }: SuiteDetailSheetPro
             </button>
           </div>
         </div>
+      </BottomSheet>
+
+      {/* Google Calendar Appointment Confirmation Modal */}
+      <BottomSheet
+        open={calModalOpen}
+        onClose={() => setCalModalOpen(false)}
+        title="Confirm Boarding Calendar Event"
+        subtitle="Review details before adding this appointment to Google Calendar"
+      >
+        <form onSubmit={handleConfirmCalendarEvent} className="space-y-3.5">
+          <div>
+            <label className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Event Title
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={200}
+              value={calTitle}
+              onChange={(e) => setCalTitle(e.target.value)}
+              className="mt-1 w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#FC8019]"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="text-xs font-semibold text-slate-500 dark:text-slate-400">Date</label>
+              <input
+                type="date"
+                required
+                value={calDate}
+                onChange={(e) => setCalDate(e.target.value)}
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm font-mono"
+              />
+            </div>
+            <div>
+              <label className="text-xs font-semibold text-slate-500 dark:text-slate-400">Time</label>
+              <input
+                type="time"
+                required
+                value={calTime}
+                onChange={(e) => setCalTime(e.target.value)}
+                className="mt-1 w-full px-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm font-mono"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Pet-Parent Invite Email (optional)
+            </label>
+            <input
+              type="email"
+              value={calInviteEmail}
+              onChange={(e) => setCalInviteEmail(e.target.value)}
+              placeholder="parent@example.com"
+              className="mt-1 w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#FC8019]"
+            />
+          </div>
+          <div>
+            <label className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+              Care Notes
+            </label>
+            <textarea
+              rows={3}
+              value={calNotes}
+              onChange={(e) => setCalNotes(e.target.value)}
+              className="mt-1 w-full px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#FC8019]"
+            />
+          </div>
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setCalModalOpen(false)}
+              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 spring-press"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingCal || !calTitle.trim()}
+              className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#FC8019] hover:bg-[#E56E0C] text-white text-xs font-bold spring-press disabled:opacity-55"
+            >
+              {savingCal ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <CalendarPlus className="w-4 h-4" />
+              )}
+              {savingCal ? 'Adding Event...' : 'Confirm & Add to Calendar'}
+            </button>
+          </div>
+        </form>
       </BottomSheet>
     </>
   );

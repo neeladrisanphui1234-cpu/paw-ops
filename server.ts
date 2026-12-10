@@ -278,6 +278,12 @@ function ensureDb(): PersistedDb {
     parsed.state.clientTickets = seed.clientTickets;
     patched = true;
   }
+  for (const emp of parsed.state.employees) {
+    if (typeof emp.photoUrl === 'string' && emp.photoUrl.startsWith('/src/assets/images/emp_')) {
+      emp.photoUrl = '';
+      patched = true;
+    }
+  }
   cachedDb = parsed;
   if (patched) {
     flushDbSync(cachedDb);
@@ -349,10 +355,10 @@ function resolveEventIso(raw: unknown, fallbackIso: string): string {
   const d = new Date(raw);
   if (Number.isNaN(d.getTime())) return fallbackIso;
   const nowMs = Date.now();
-  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000;
-  // Clamp unreasonable future dates (> 5m) and backdates older than 7 days
+  const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
+  // Preserve flexible manager backdating up to 30 days while rejecting future dates (> 5m)
   if (d.getTime() > nowMs + 5 * 60 * 1000) return fallbackIso;
-  if (d.getTime() < nowMs - sevenDaysMs) return fallbackIso;
+  if (d.getTime() < nowMs - thirtyDaysMs) return fallbackIso;
   return d.toISOString();
 }
 
@@ -835,9 +841,14 @@ app.post('/api/roster', requireAdmin, (req: Request, res: Response) => {
   const assignedTo = sanitizeStaffName(req.body?.assignedTo);
   const staff = sanitizeStaffName(req.body?.staff);
 
+  const nowLocal = new Date();
+  const defaultLocalDate = `${nowLocal.getFullYear()}-${String(nowLocal.getMonth() + 1).padStart(
+    2,
+    '0'
+  )}-${String(nowLocal.getDate()).padStart(2, '0')}`;
   const date = typeof req.body?.date === 'string' && req.body.date.trim()
     ? req.body.date.trim()
-    : new Date().toISOString().split('T')[0];
+    : defaultLocalDate;
   const dueTime = typeof req.body?.dueTime === 'string' && req.body.dueTime.trim()
     ? req.body.dueTime.trim()
     : '18:00';
@@ -2189,7 +2200,7 @@ function buildSourceBundle() {
   };
 }
 
-app.get('/api/export/source-bundle', (_req: Request, res: Response) => {
+app.get('/api/export/source-bundle', requireAdmin, (_req: Request, res: Response) => {
   try {
     res.json(buildSourceBundle());
   } catch (err) {
@@ -2197,7 +2208,7 @@ app.get('/api/export/source-bundle', (_req: Request, res: Response) => {
   }
 });
 
-app.get('/api/export/all-code.txt', (_req: Request, res: Response) => {
+app.get('/api/export/all-code.txt', requireAdmin, (_req: Request, res: Response) => {
   try {
     const bundle = buildSourceBundle();
     const header = [
@@ -2217,7 +2228,7 @@ app.get('/api/export/all-code.txt', (_req: Request, res: Response) => {
   }
 });
 
-app.get('/api/export/architecture-review.txt', (_req: Request, res: Response) => {
+app.get('/api/export/architecture-review.txt', requireAdmin, (_req: Request, res: Response) => {
   try {
     const docPath = path.resolve(process.cwd(), 'docs', 'PAWOPS_ARCHITECTURE_AND_LOGIC_REVIEW.txt');
     if (!fs.existsSync(docPath)) {
@@ -2235,7 +2246,7 @@ app.get('/api/export/architecture-review.txt', (_req: Request, res: Response) =>
   }
 });
 
-app.get('/api/export/core-logic.txt', (_req: Request, res: Response) => {
+app.get('/api/export/core-logic.txt', requireAdmin, (_req: Request, res: Response) => {
   try {
     const corePaths = new Set([
       'server.ts',
@@ -2265,7 +2276,7 @@ app.get('/api/export/core-logic.txt', (_req: Request, res: Response) => {
   }
 });
 
-app.get('/api/export/chunk/:part', (req: Request, res: Response) => {
+app.get('/api/export/chunk/:part', requireAdmin, (req: Request, res: Response) => {
   try {
     const part = String(req.params.part || '');
     const bundle = buildSourceBundle();

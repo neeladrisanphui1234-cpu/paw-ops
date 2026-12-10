@@ -22,7 +22,7 @@ import { formatRelativeTime, formatClockTime } from '../../utils/timeUtils';
 import DriveBackupModal from '../ui/DriveBackupModal';
 
 export default function HandoverTab() {
-  const { data, metrics, staffName, logHandover, addToast } = useApp();
+  const { data, metrics, staffName, isAdmin, logHandover, addToast } = useApp();
   const [notes, setNotes] = useState('');
   const [briefing, setBriefing] = useState<string[]>([]);
   const [loadingBriefing, setLoadingBriefing] = useState(false);
@@ -199,14 +199,16 @@ export default function HandoverTab() {
               <Download className="w-4 h-4" />
               Export All Data (CSV)
             </button>
-            <button
-              type="button"
-              onClick={() => setDriveModalOpen(true)}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold whitespace-nowrap spring-press"
-            >
-              <FolderUp className="w-4 h-4 text-[#FC8019]" />
-              Save Code to Drive
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => setDriveModalOpen(true)}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-white text-xs font-bold whitespace-nowrap spring-press"
+              >
+                <FolderUp className="w-4 h-4 text-[#FC8019]" />
+                Save Code to Drive
+              </button>
+            )}
           </div>
         </div>
 
