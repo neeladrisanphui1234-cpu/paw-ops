@@ -16,7 +16,6 @@ import firebaseConfig from '../firebase-applet-config.json';
 
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/drive.file',
-  'https://www.googleapis.com/auth/gmail.send',
   'https://www.googleapis.com/auth/calendar',
   'https://www.googleapis.com/auth/calendar.acls',
   'https://www.googleapis.com/auth/calendar.acls.readonly',

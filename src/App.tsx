@@ -4,7 +4,6 @@ import {
   Package,
   ClipboardList,
   ArrowLeftRight,
-  Sparkles,
   Plus,
   Sun,
   Moon,
@@ -14,16 +13,16 @@ import {
   PawPrint,
   LogOut,
   Cloud,
+  IdCard,
 } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import type { ActiveTab } from './types';
 import SuitesTab from './components/suites/SuitesTab';
 import InventoryTab from './components/inventory/InventoryTab';
+import ClientsTab from './components/clients/ClientsTab';
 import RosterTab from './components/roster/RosterTab';
 import HandoverTab from './components/roster/HandoverTab';
-import CopilotTab from './components/copilot/CopilotTab';
 import QuickActionDrawer from './components/voice/QuickActionDrawer';
-import VoiceOpsSheet from './components/voice/VoiceOpsSheet';
 import SnapItemSheet from './components/inventory/SnapItemSheet';
 import PinModal from './components/ui/PinModal';
 import ManagerProxyBar from './components/ui/ManagerProxyBar';
@@ -32,9 +31,9 @@ import ToastContainer from './components/ui/ToastContainer';
 const TABS: Array<{ id: ActiveTab; label: string; shortLabel: string; icon: typeof Cat }> = [
   { id: 'suites', label: 'Suites', shortLabel: 'Suites', icon: Cat },
   { id: 'inventory', label: 'Shelf Stock', shortLabel: 'Stock', icon: Package },
+  { id: 'clients', label: 'Clients', shortLabel: 'Clients', icon: IdCard },
   { id: 'roster', label: 'Roster', shortLabel: 'Roster', icon: ClipboardList },
   { id: 'handover', label: 'Handover', shortLabel: 'Handover', icon: ArrowLeftRight },
-  { id: 'copilot', label: 'Ops AI', shortLabel: 'Ops AI', icon: Sparkles },
 ];
 
 function PawOpsShell() {
@@ -55,7 +54,6 @@ function PawOpsShell() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('suites');
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [quickDrawerOpen, setQuickDrawerOpen] = useState(false);
-  const [voiceOpen, setVoiceOpen] = useState(false);
   const [snapOpen, setSnapOpen] = useState(false);
   const [addSuiteOpen, setAddSuiteOpen] = useState(false);
   const [addTaskOpen, setAddTaskOpen] = useState(false);
@@ -129,14 +127,14 @@ function PawOpsShell() {
                       {metrics.lowStockCount}
                     </span>
                   )}
+                  {tab.id === 'clients' && metrics.vaxAlertCount > 0 && (
+                    <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-mono font-bold tabular-nums">
+                      {metrics.vaxAlertCount}
+                    </span>
+                  )}
                   {tab.id === 'roster' && metrics.overdueTasks > 0 && (
                     <span className="px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[11px] font-mono font-bold tabular-nums">
                       {metrics.overdueTasks}
-                    </span>
-                  )}
-                  {tab.id === 'copilot' && metrics.humanTicketsOpen > 0 && (
-                    <span className="px-2 py-0.5 rounded-md bg-red-500 text-white text-[11px] font-mono font-bold tabular-nums">
-                      {metrics.humanTicketsOpen}
                     </span>
                   )}
                 </button>
@@ -169,7 +167,7 @@ function PawOpsShell() {
             <div className="w-8 h-8 rounded-xl bg-[#FC8019] text-white flex items-center justify-center shrink-0">
               <PawPrint className="w-4 h-4" />
             </div>
-            <span className="text-sm font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+            <span className="h-[14px] w-[43.4219px] text-sm font-extrabold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
               PawOps
             </span>
           </div>
@@ -180,7 +178,7 @@ function PawOpsShell() {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {/* Staff Name Selector */}
-            <label className="min-h-[38px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 max-w-[130px] sm:max-w-[180px]">
+            <label className="w-[120px] min-h-[38px] inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 max-w-[130px] sm:max-w-[180px]">
               <User className="w-3.5 h-3.5 text-[#FC8019] shrink-0" />
               <select
                 value={staffName}
@@ -288,11 +286,13 @@ function PawOpsShell() {
               setSnapOpen={setSnapOpen}
             />
           )}
+          {activeTab === 'clients' && (
+            <ClientsTab onRequestAdminPin={() => setPinModalOpen(true)} />
+          )}
           {activeTab === 'roster' && (
             <RosterTab addTaskOpen={addTaskOpen} setAddTaskOpen={setAddTaskOpen} />
           )}
           {activeTab === 'handover' && <HandoverTab />}
-          {activeTab === 'copilot' && <CopilotTab />}
         </main>
       </div>
 
@@ -325,8 +325,8 @@ function PawOpsShell() {
             >
               <span className="relative">
                 <Icon className="w-5 h-5" />
-                {tab.id === 'copilot' && metrics.humanTicketsOpen > 0 && (
-                  <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-red-500 border border-white dark:border-[#161B22]" />
+                {tab.id === 'clients' && metrics.vaxAlertCount > 0 && (
+                  <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-amber-500 border border-white dark:border-[#161B22]" />
                 )}
               </span>
               <span className="whitespace-nowrap">{tab.shortLabel}</span>
@@ -339,13 +339,13 @@ function PawOpsShell() {
       <QuickActionDrawer
         open={quickDrawerOpen}
         onClose={() => setQuickDrawerOpen(false)}
-        onSnapItem={() => {
+        onAddItem={() => {
           setActiveTab('inventory');
           setSnapOpen(true);
         }}
-        onVoiceLog={() => setVoiceOpen(true)}
+        onOpenClients={() => setActiveTab('clients')}
+        onOpenHandover={() => setActiveTab('handover')}
       />
-      <VoiceOpsSheet open={voiceOpen} onClose={() => setVoiceOpen(false)} />
       <SnapItemSheet open={snapOpen && activeTab !== 'inventory'} onClose={() => setSnapOpen(false)} />
       <PinModal open={pinModalOpen} onClose={() => setPinModalOpen(false)} />
       <ToastContainer />

@@ -12,6 +12,14 @@ function todayDate(): string {
   return `${y}-${m}-${d}`;
 }
 
+function daysFromToday(daysOffset: number): string {
+  const target = new Date(Date.now() + daysOffset * 24 * 60 * 60 * 1000);
+  const y = target.getFullYear();
+  const m = String(target.getMonth() + 1).padStart(2, '0');
+  const d = String(target.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function offsetFromNow(minutesOffset: number): { date: string; dueTime: string; dueIso: string } {
   const target = new Date(Date.now() + minutesOffset * 60 * 1000);
   const y = target.getFullYear();
@@ -107,8 +115,7 @@ export function createInitialSeed(): PawOpsState {
         lastCheckAt: minsAgo(28),
         lastAction: 'Fed & Watered',
         photoUrl: '/src/assets/images/suite_cozy_cabin_1796735194430.jpg',
-        aiReport:
-          'Miso finished her morning salmon portion eagerly and is now resting peacefully on her cream felt cushion by the sunlit cabin window. Her water bowl has been refreshed and she is completely relaxed and settling in wonderfully.',
+        aiReport: '',
         logs: [
           {
             id: 'log-101',
@@ -276,22 +283,97 @@ export function createInitialSeed(): PawOpsState {
         timestamp: minsAgo(115),
       },
     ],
-    clientTickets: [
+    customers: [
       {
-        id: 'TKT-01',
-        suiteId: 'S-01',
-        suiteName: 'Suite 1 • Cozy Cabin',
-        guestCat: 'Miso (British Shorthair)',
-        clientEmail: 'ananya.rao@example.com',
-        inquiry: 'Hi team, did Miso eat her morning salmon portion alright today?',
-        draftReply:
-          'Hello Ananya, Miso ate her full morning salmon portion eagerly and has been enjoying the sunlit window perch in Suite 1. Her fresh water was also refreshed and she is completely settled.',
-        status: 'Auto-Replied',
-        escalationReason: 'Routine feeding status confirmation answered directly from live suite logs.',
-        escalationProbability: 0.08,
-        createdAt: minsAgo(22),
-        resolvedAt: minsAgo(22),
-        handledBy: 'Ops Copilot',
+        id: 'PAW-1001',
+        name: 'Ananya Rao',
+        phone: '+91 98450 22190',
+        email: 'ananya.rao@example.com',
+        visitCount: 14,
+        lastVisitAt: minsAgo(90),
+        emergencyVetName: 'Cessna Lifeline Vet Clinic',
+        emergencyVetPhone: '+91 80 4123 9900',
+        notes: 'Prefers WhatsApp photo check-ins around 5 PM. Multi-pet household (cat + dog).',
+      },
+      {
+        id: 'PAW-1002',
+        name: 'Vikram Desai',
+        phone: '+91 98201 77431',
+        email: 'vikram.desai@example.com',
+        visitCount: 6,
+        lastVisitAt: minsAgo(60 * 24 * 3),
+        emergencyVetName: 'Indiranagar Pet Care & Diagnostics',
+        emergencyVetPhone: '+91 80 2528 4411',
+        notes: 'Visits every alternate weekend for grooming & grain-free kibble restocks.',
+      },
+      {
+        id: 'PAW-1003',
+        name: 'Meera Krishnan',
+        phone: '+91 99002 61845',
+        email: 'meera.krishnan@example.com',
+        visitCount: 22,
+        lastVisitAt: minsAgo(60 * 24 * 6),
+        emergencyVetName: 'PRECIOUS PAWS Feline Hospital',
+        emergencyVetPhone: '+91 80 4092 1188',
+        notes: 'Platinum member — always books Suite 1 or Suite 2 for long weekends.',
+      },
+    ],
+    pets: [
+      {
+        id: 'PET-1001',
+        customerId: 'PAW-1001',
+        petType: 'Cat',
+        name: 'Miso',
+        breed: 'British Shorthair',
+        ageLabel: '2 yrs 4 mos',
+        weightKg: '4.3 kg',
+        behaviour: 'Calm, gentle, loves quiet window perches & chin scratches. Shy around barking dogs.',
+        medicalCondition: 'Mild chicken sensitivity — feed salmon or white-fish wet pouches only.',
+        vaccinationName: 'Tricat Trio + Rabies',
+        vaccinationDueDate: daysFromToday(142),
+        photoUrl: '/src/assets/images/pet_british_shorthair_miso_1796900667503.jpg',
+      },
+      {
+        id: 'PET-1002',
+        customerId: 'PAW-1001',
+        petType: 'Dog',
+        name: 'Bruno',
+        breed: 'Golden Retriever',
+        ageLabel: '3 yrs 8 mos',
+        weightKg: '29.5 kg',
+        behaviour: 'Super friendly, food-motivated, loves belly rubs. Pulls lightly on leash at entry.',
+        medicalCondition: 'Seasonal ear sensitivity — dry ears thoroughly after bath or grooming.',
+        vaccinationName: 'DHPPi + Rabies + Kennel Cough',
+        vaccinationDueDate: daysFromToday(95),
+        photoUrl: '/src/assets/images/pet_golden_retriever_bruno_1796900669721.jpg',
+      },
+      {
+        id: 'PET-1003',
+        customerId: 'PAW-1002',
+        petType: 'Dog',
+        name: 'Koda',
+        breed: 'Shiba Inu',
+        ageLabel: '1 yr 10 mos',
+        weightKg: '10.4 kg',
+        behaviour: 'Alert, independent, vocal during nail trims. Responds great to freeze-dried treats.',
+        medicalCondition: 'None reported — healthy coat & appetite.',
+        vaccinationName: '7-in-1 Booster + Rabies',
+        vaccinationDueDate: daysFromToday(14),
+        photoUrl: '/src/assets/images/pet_shiba_inu_koda_1796900668171.jpg',
+      },
+      {
+        id: 'PET-1004',
+        customerId: 'PAW-1003',
+        petType: 'Cat',
+        name: 'Luna',
+        breed: 'Seal-Point Siamese',
+        ageLabel: '4 yrs 2 mos',
+        weightKg: '3.8 kg',
+        behaviour: 'Chatty, affectionate, curious explorer. Prefers slow introductions in carrier.',
+        medicalCondition: 'Asthma history — keep room dust-free & avoid scented sprays near suite.',
+        vaccinationName: 'FVRCP Annual Booster',
+        vaccinationDueDate: daysFromToday(-8),
+        photoUrl: '/src/assets/images/pet_siamese_luna_1796900668342.jpg',
       },
     ],
   };

@@ -60,11 +60,75 @@
   animation: shimmer 1.35s infinite linear;
 }
 
+.holo-card {
+  --mx: 50%;
+  --my: 30%;
+  position: relative;
+  isolation: isolate;
+}
+
+.holo-sheen-dog,
+.holo-sheen-cat {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  opacity: 0.34;
+  transition: opacity 220ms ease;
+  mix-blend-mode: screen;
+}
+
+.holo-card:hover .holo-sheen-dog,
+.holo-card:hover .holo-sheen-cat {
+  opacity: 0.72;
+}
+
+.holo-sheen-dog {
+  background:
+    radial-gradient(
+      360px circle at var(--mx) var(--my),
+      rgba(254, 240, 138, 0.34),
+      rgba(251, 146, 60, 0.14) 38%,
+      transparent 72%
+    ),
+    linear-gradient(
+      122deg,
+      transparent 16%,
+      rgba(253, 224, 71, 0.16) 36%,
+      rgba(255, 255, 255, 0.14) 48%,
+      rgba(252, 128, 25, 0.14) 60%,
+      transparent 82%
+    );
+}
+
+.holo-sheen-cat {
+  background:
+    radial-gradient(
+      360px circle at var(--mx) var(--my),
+      rgba(153, 246, 228, 0.32),
+      rgba(125, 211, 252, 0.15) 38%,
+      transparent 72%
+    ),
+    linear-gradient(
+      122deg,
+      transparent 16%,
+      rgba(94, 234, 212, 0.16) 36%,
+      rgba(255, 255, 255, 0.14) 48%,
+      rgba(148, 163, 184, 0.16) 60%,
+      transparent 82%
+    );
+}
+
 @media (prefers-reduced-motion: reduce) {
   .spring-press {
     transition: none;
   }
   .skeleton-shimmer {
     animation: none;
+  }
+  .holo-sheen-dog,
+  .holo-sheen-cat {
+    transition: none;
+    opacity: 0.25;
   }
 }

@@ -53,7 +53,7 @@
     },
     "CatSuite": {
       "title": "CatSuite",
-      "description": "Cat boarding suite card with guest instructions, client email, photo proof, and AI parent report.",
+      "description": "Cat boarding suite card with guest instructions, client email, care logs, and photo proof.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -155,26 +155,13 @@
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerId": { "type": "string", "maxLength": 128 },
-        "type": { "type": "string", "enum": ["suite", "inventory", "roster", "handover", "voice", "employee", "comms"] },
+        "type": { "type": "string", "enum": ["suite", "inventory", "roster", "handover", "voice", "employee", "comms", "clients"] },
         "message": { "type": "string", "maxLength": 240 },
         "staff": { "type": "string", "maxLength": 80 },
         "timestamp": { "type": "string", "maxLength": 64 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "type", "message", "staff", "timestamp", "createdAt"]
-    },
-    "ChatMessage": {
-      "title": "ChatMessage",
-      "description": "Persisted multi-turn Gemini Ops Copilot message.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "ownerId": { "type": "string", "maxLength": 128 },
-        "role": { "type": "string", "enum": ["user", "model"] },
-        "text": { "type": "string", "maxLength": 4000 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["id", "ownerId", "role", "text", "createdAt"]
     },
     "ShiftCheckIn": {
       "title": "ShiftCheckIn",
@@ -198,29 +185,48 @@
       },
       "required": ["id", "ownerId", "staffName", "date", "status", "clockInAt", "createdAt", "updatedAt"]
     },
-    "ClientTicket": {
-      "title": "ClientTicket",
-      "description": "Client inquiry triage record with Gemini draft reply and Human Action Required escalation flag.",
+    "Customer": {
+      "title": "Customer",
+      "description": "Pet owner profile with unique Customer ID, visit counter, contact info, and emergency vet details.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "ownerId": { "type": "string", "maxLength": 128 },
-        "suiteId": { "type": "string", "maxLength": 64 },
-        "suiteName": { "type": "string", "maxLength": 80 },
-        "guestCat": { "type": "string", "maxLength": 80 },
-        "clientEmail": { "type": "string", "maxLength": 160 },
-        "inquiry": { "type": "string", "maxLength": 1200 },
-        "draftReply": { "type": "string", "maxLength": 2400 },
-        "status": { "type": "string", "enum": ["Auto-Replied", "Human Action Required", "Resolved"] },
-        "escalationReason": { "type": "string", "maxLength": 400 },
-        "escalationProbability": { "type": "number" },
-        "timestamp": { "type": "string", "maxLength": 64 },
-        "resolvedAt": { "type": ["string", "null"], "maxLength": 64 },
-        "handledBy": { "type": "string", "maxLength": 80 },
+        "name": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 160 },
+        "visitCount": { "type": "integer" },
+        "lastVisitAt": { "type": "string", "maxLength": 64 },
+        "emergencyVetName": { "type": "string", "maxLength": 120 },
+        "emergencyVetPhone": { "type": "string", "maxLength": 32 },
+        "notes": { "type": "string", "maxLength": 400 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["id", "ownerId", "suiteId", "suiteName", "inquiry", "draftReply", "status", "timestamp", "createdAt", "updatedAt"]
+      "required": ["id", "ownerId", "name", "phone", "email", "visitCount", "lastVisitAt", "emergencyVetName", "emergencyVetPhone", "notes", "createdAt", "updatedAt"]
+    },
+    "Pet": {
+      "title": "Pet",
+      "description": "Individual Dog or Cat profile linked to a Customer ID with holographic collector card metadata, behaviour, medical conditions, and vaccination tracking.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "petType": { "type": "string", "enum": ["Dog", "Cat"] },
+        "name": { "type": "string", "maxLength": 80 },
+        "breed": { "type": "string", "maxLength": 80 },
+        "ageLabel": { "type": "string", "maxLength": 40 },
+        "weightKg": { "type": "string", "maxLength": 20 },
+        "behaviour": { "type": "string", "maxLength": 240 },
+        "medicalCondition": { "type": "string", "maxLength": 300 },
+        "vaccinationName": { "type": "string", "maxLength": 100 },
+        "vaccinationDueDate": { "type": "string", "maxLength": 20 },
+        "photoUrl": { "type": "string", "maxLength": 250000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "customerId", "petType", "name", "breed", "ageLabel", "weightKg", "behaviour", "medicalCondition", "vaccinationName", "vaccinationDueDate", "photoUrl", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -260,13 +266,13 @@
       "schema": { "$ref": "#/entities/ActivityEntry" },
       "description": "Operations activity audit feed."
     },
-    "/users/{userId}/chatMessages/{messageId}": {
-      "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "Multi-turn Gemini Ops Copilot chat history."
+    "/users/{userId}/customers/{customerId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Customer profiles keyed by unique Customer ID with shared visit counts and emergency vet contacts."
     },
-    "/users/{userId}/clientTickets/{ticketId}": {
-      "schema": { "$ref": "#/entities/ClientTicket" },
-      "description": "Client inquiries, auto-replies, and Human Action Required escalation tickets."
+    "/users/{userId}/pets/{petId}": {
+      "schema": { "$ref": "#/entities/Pet" },
+      "description": "Dog and Cat profiles linked to parent Customer IDs for holographic collector cards."
     }
   }
 }

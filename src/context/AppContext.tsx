@@ -8,25 +8,31 @@ import {
   signOutUser,
 } from '../firebase';
 import {
+  bootstrapClientsIfNeeded,
   bootstrapWorkspaceIfNeeded,
   fsAddActivity,
   fsAdjustStock,
   fsClockIn,
   fsClockOut,
-  fsCreateClientTicket,
+  fsCreateCustomer,
   fsCreateEmployee,
   fsCreateHandover,
   fsCreateInventory,
+  fsCreatePet,
   fsCreateRosterTask,
   fsCreateSuite,
+  fsDeleteCustomerAndPets,
   fsDeleteEmployee,
   fsDeleteInventory,
+  fsDeletePet,
   fsDeleteSuite,
-  fsResolveClientTicket,
+  fsIncrementCustomerVisit,
   fsSetInventoryThreshold,
   fsToggleRosterTask,
+  fsUpdateCustomer,
   fsUpdateEmployee,
   fsUpdateInventoryPhoto,
+  fsUpdatePet,
   fsUpdateSuiteCare,
   fsUpdateSuiteDetails,
   fsVerifyInventory,
@@ -37,17 +43,19 @@ import type {
   BackdatePreset,
   CareAction,
   CatSuite,
-  ClientTicket,
+  CustomerProfile,
   EmployeeCard,
   EmployeeStatus,
   HierarchyLabel,
   InventoryCategory,
   PawOpsState,
+  PetProfile,
+  PetType,
   ShiftCheckIn,
   SuiteStatus,
-  VoiceOpsResult,
 } from '../types';
 import { getLocalDateString, getTaskStatus } from '../utils/timeUtils';
+import { getLoyaltyTier, getVaccinationStatus } from '../utils/petCardUtils';
 
 export interface ToastMessage {
   id: string;
@@ -63,6 +71,30 @@ export interface EmployeePayload {
   reportsTo: string;
   status: EmployeeStatus;
   statusNote: string;
+  photoUrl: string;
+}
+
+export interface CustomerPayload {
+  name: string;
+  phone: string;
+  email: string;
+  visitCount?: number;
+  emergencyVetName: string;
+  emergencyVetPhone: string;
+  notes: string;
+}
+
+export interface PetPayload {
+  customerId: string;
+  petType: PetType;
+  name: string;
+  breed: string;
+  ageLabel: string;
+  weightKg: string;
+  behaviour: string;
+  medicalCondition: string;
+  vaccinationName: string;
+  vaccinationDueDate: string;
   photoUrl: string;
 }
 
@@ -82,7 +114,7 @@ interface AppContextValue {
     lowStockCount: number;
     overdueTasks: number;
     staffOnDuty: number;
-    humanTicketsOpen: number;
+    vaxAlertCount: number;
   };
   darkMode: boolean;
   setDarkMode: React.Dispatch<React.SetStateAction<boolean>>;
@@ -117,8 +149,8 @@ interface AppContextValue {
   updateSuiteDetails: (
     suiteId: string,
     patch: Partial<
-      Pick<CatSuite, 'status' | 'guestCat' | 'parentEmail' | 'careInstructions' | 'photoUrl' | 'aiReport'>
-    > & { reportSig?: string; reportExp?: number }
+      Pick<CatSuite, 'status' | 'guestCat' | 'parentEmail' | 'careInstructions' | 'photoUrl'>
+    >
   ) => Promise<void>;
   addSuite: (suite: {
     name: string;
@@ -143,20 +175,21 @@ interface AppContextValue {
   toggleTaskDone: (taskId: string) => Promise<void>;
   addRosterTask: (task: { title: string; assignedTo: string; dueTime: string; date?: string }) => Promise<boolean>;
   logHandover: (notes: string) => Promise<void>;
-  applyVoiceOps: (
-    parsed: Pick<VoiceOpsResult, 'suiteUpdates' | 'inventoryDeductions' | 'summary' | 'hmacSig' | 'hmacExp'>
-  ) => Promise<void>;
   addEmployee: (employee: EmployeePayload) => Promise<boolean>;
   updateEmployee: (employeeId: string, patch: Partial<EmployeePayload>) => Promise<boolean>;
   deleteEmployee: (employeeId: string) => Promise<void>;
   clockInShift: (startNote: string, targetStaffName?: string) => Promise<boolean>;
   clockOutShift: (checkInId: string) => Promise<boolean>;
-  submitClientInquiry: (payload: {
-    suiteId: string;
-    clientEmail: string;
-    inquiry: string;
-  }) => Promise<ClientTicket | null>;
-  resolveClientTicket: (ticketId: string, draftReply?: string) => Promise<boolean>;
+  addCustomer: (
+    customer: CustomerPayload,
+    initialPet?: Omit<PetPayload, 'customerId'> | null
+  ) => Promise<CustomerProfile | null>;
+  updateCustomer: (customerId: string, patch: Partial<CustomerPayload>) => Promise<boolean>;
+  deleteCustomer: (customerId: string) => Promise<void>;
+  incrementCustomerVisit: (customerId: string) => Promise<boolean>;
+  addPet: (pet: PetPayload) => Promise<PetProfile | null>;
+  updatePet: (petId: string, patch: Partial<Omit<PetPayload, 'customerId'>>) => Promise<boolean>;
+  deletePet: (petId: string) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -167,6 +200,18 @@ function shortUuid(): string {
     return crypto.randomUUID().replace(/-/g, '').slice(0, 10);
   }
   return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`.slice(0, 10);
+}
+
+function computeNextCustomerId(customers: CustomerProfile[]): string {
+  let maxNum = 1000;
+  for (const c of customers) {
+    const match = /^PAW-(\d+)$/i.exec(String(c.id || '').trim());
+    if (match) {
+      const num = Number(match[1]);
+      if (Number.isFinite(num) && num > maxNum) maxNum = num;
+    }
+  }
+  return `PAW-${maxNum + 1}`;
 }
 
 function matchesStaffName(employeeName: string, staffName: string): boolean {
@@ -349,7 +394,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         activity: json.activity || [],
         employees: json.employees || [],
         checkins: json.checkins || [],
-        clientTickets: json.clientTickets || [],
+        customers: json.customers || [],
+        pets: json.pets || [],
       };
       serverSeedRef.current = normalized;
       return normalized;
@@ -383,7 +429,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               activity: parsed.activity || [],
               employees: parsed.employees || [],
               checkins: parsed.checkins || [],
-              clientTickets: parsed.clientTickets || [],
+              customers: parsed.customers || [],
+              pets: parsed.pets || [],
             });
             addToast('Working from cached shift state', 'info');
           } catch {
@@ -439,9 +486,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           activity: [],
           employees: [],
           checkins: [],
-          clientTickets: [],
+          customers: [],
+          pets: [],
         };
         await bootstrapWorkspaceIfNeeded(user.uid, seed);
+        await bootstrapClientsIfNeeded(user.uid, seed);
 
         const initialBase: PawOpsState = dataRef.current || seed;
         setData(initialBase);
@@ -461,8 +510,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setData((prev) => (prev ? { ...prev, handovers } : { ...initialBase, handovers })),
           onActivity: (activity) =>
             setData((prev) => (prev ? { ...prev, activity } : { ...initialBase, activity })),
-          onClientTickets: (clientTickets) =>
-            setData((prev) => (prev ? { ...prev, clientTickets } : { ...initialBase, clientTickets })),
+          onCustomers: (customers) =>
+            setData((prev) => (prev ? { ...prev, customers } : { ...initialBase, customers })),
+          onPets: (pets) =>
+            setData((prev) => (prev ? { ...prev, pets } : { ...initialBase, pets })),
           onError: (err) => setFatalError(err),
         });
 
@@ -488,7 +539,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setWorkspaceToken(accessToken);
       addToast(
         accessToken
-          ? `Signed in as ${user.displayName || user.email} · Drive, Gmail & Calendar ready`
+          ? `Signed in as ${user.displayName || user.email} · Drive & Calendar ready`
           : `Signed in as ${user.displayName || user.email} · Cloud sync active`
       );
       return accessToken;
@@ -651,25 +702,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     async (
       suiteId: string,
       patch: Partial<
-        Pick<CatSuite, 'status' | 'guestCat' | 'parentEmail' | 'careInstructions' | 'photoUrl' | 'aiReport'>
-      > & { reportSig?: string; reportExp?: number }
+        Pick<CatSuite, 'status' | 'guestCat' | 'parentEmail' | 'careInstructions' | 'photoUrl'>
+      >
     ) => {
       const targetSuite = dataRef.current?.suites.find((s) => s.id === suiteId);
-      const { reportSig, reportExp, ...cleanPatch } = patch;
       setData((prev) => {
         if (!prev) return prev;
         return {
           ...prev,
-          suites: prev.suites.map((s) => (s.id === suiteId ? { ...s, ...cleanPatch } : s)),
+          suites: prev.suites.map((s) => (s.id === suiteId ? { ...s, ...patch } : s)),
         };
       });
 
       if (useCloud && uid) {
         try {
-          await fsUpdateSuiteDetails(uid, suiteId, cleanPatch);
+          await fsUpdateSuiteDetails(uid, suiteId, patch);
           await fsAddActivity(uid, {
             type: 'suite',
-            message: `Updated ${targetSuite?.name || suiteId} (${cleanPatch.status || targetSuite?.status || 'Occupied'})`,
+            message: `Updated ${targetSuite?.name || suiteId} (${patch.status || targetSuite?.status || 'Occupied'})`,
             staff: staffName,
           });
         } catch (err) {
@@ -682,7 +732,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const res = await fetch(`/api/suites/${encodeURIComponent(suiteId)}`, {
           method: 'PATCH',
           headers: authHeaders(true),
-          body: JSON.stringify({ ...cleanPatch, reportSig, reportExp, staff: staffName }),
+          body: JSON.stringify({ ...patch, staff: staffName }),
         });
         const json = (await res.json()) as { state?: PawOpsState; error?: string };
         if (!res.ok || !json.state) throw new Error(json.error || 'Failed to update suite');
@@ -1237,69 +1287,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [useCloud, uid, authHeaders, staffName, commitState, addToast]
   );
 
-  const applyVoiceOps = useCallback(
-    async (
-      parsed: Pick<VoiceOpsResult, 'suiteUpdates' | 'inventoryDeductions' | 'summary' | 'hmacSig' | 'hmacExp'>
-    ) => {
-      if (useCloud && uid) {
-        const now = new Date().toISOString();
-        try {
-          for (const upd of parsed.suiteUpdates) {
-            const target = dataRef.current?.suites.find((s) => s.id === upd.suiteId);
-            if (!target) continue;
-            const nextLogs = [
-              {
-                id: `LOG-${shortUuid()}`,
-                action: upd.action,
-                staff: staffName,
-                timestamp: now,
-                occurredAt: now,
-                recordedAt: now,
-                loggedByManager: false,
-              },
-              ...target.logs,
-            ].slice(0, 20);
-            await fsUpdateSuiteCare(uid, target.id, now, upd.action, nextLogs);
-          }
-          for (const ded of parsed.inventoryDeductions) {
-            const qty = Math.max(1, Math.min(200, Math.round(ded.quantity)));
-            await fsAdjustStock(uid, ded.skuId, -qty);
-          }
-          await fsAddActivity(uid, {
-            type: 'voice',
-            message: parsed.summary || 'Applied Voice Ops update',
-            staff: staffName,
-          });
-          addToast(parsed.summary || 'Voice log applied to Suites & Shelf Stock');
-        } catch (err) {
-          setFatalError(err instanceof Error ? err : new Error(String(err)));
-        }
-        return;
-      }
-
-      try {
-        const res = await fetch('/api/voice-ops/apply', {
-          method: 'POST',
-          headers: authHeaders(true),
-          body: JSON.stringify({
-            suiteUpdates: parsed.suiteUpdates,
-            inventoryDeductions: parsed.inventoryDeductions,
-            staff: staffName,
-            hmacSig: parsed.hmacSig,
-            hmacExp: parsed.hmacExp,
-          }),
-        });
-        const json = (await res.json()) as { state?: PawOpsState; error?: string };
-        if (!res.ok || !json.state) throw new Error(json.error || 'Could not apply voice ops');
-        commitState(json.state);
-        addToast(parsed.summary || 'Voice log applied to Suites & Shelf Stock');
-      } catch (err) {
-        addToast(err instanceof Error ? err.message : 'Failed to apply voice ops', 'error');
-      }
-    },
-    [useCloud, uid, authHeaders, staffName, commitState, addToast]
-  );
-
   // --- EMPLOYEE HIERARCHY CARDS ---
   const addEmployee = useCallback(
     async (employee: EmployeePayload) => {
@@ -1604,73 +1591,111 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [getEffectiveEventMeta, useCloud, uid, authHeaders, staffName, commitState, addToast]
   );
 
-  // --- CLIENT COMMS & SMART TICKET ESCALATION ---
-  const submitClientInquiry = useCallback(
-    async (payload: { suiteId: string; clientEmail: string; inquiry: string }): Promise<ClientTicket | null> => {
-      const targetSuite = dataRef.current?.suites.find((s) => s.id === payload.suiteId);
+  // --- CUSTOMER DATABASE & HOLOGRAPHIC PET COLLECTOR CARDS ---
+  const addCustomer = useCallback(
+    async (
+      customer: CustomerPayload,
+      initialPet?: Omit<PetPayload, 'customerId'> | null
+    ): Promise<CustomerProfile | null> => {
+      if (useCloud && uid) {
+        if (!adminToken) {
+          addToast('Manager PIN required to add customer records', 'error');
+          return null;
+        }
+        const newId = computeNextCustomerId(dataRef.current?.customers || []);
+        const visits = Math.max(0, Math.min(10000, Math.round(Number(customer.visitCount ?? 1))));
+        const nowIso = new Date().toISOString();
+        const newCustomer: CustomerProfile = {
+          id: newId,
+          name: customer.name.trim(),
+          phone: customer.phone.trim(),
+          email: customer.email.trim(),
+          visitCount: visits,
+          lastVisitAt: visits > 0 ? nowIso : '',
+          emergencyVetName: customer.emergencyVetName.trim(),
+          emergencyVetPhone: customer.emergencyVetPhone.trim(),
+          notes: customer.notes.trim(),
+        };
+        const petDoc: PetProfile | null =
+          initialPet && initialPet.name.trim()
+            ? {
+                id: `PET-${shortUuid()}`,
+                customerId: newId,
+                petType: initialPet.petType === 'Cat' ? 'Cat' : 'Dog',
+                name: initialPet.name.trim(),
+                breed: initialPet.breed.trim() || 'Mixed Breed',
+                ageLabel: initialPet.ageLabel.trim(),
+                weightKg: initialPet.weightKg.trim(),
+                behaviour: initialPet.behaviour.trim(),
+                medicalCondition: initialPet.medicalCondition.trim(),
+                vaccinationName: initialPet.vaccinationName.trim(),
+                vaccinationDueDate: initialPet.vaccinationDueDate.trim(),
+                photoUrl: initialPet.photoUrl || '',
+              }
+            : null;
+        try {
+          await fsCreateCustomer(uid, newCustomer, petDoc);
+          await fsAddActivity(uid, {
+            type: 'clients',
+            message: petDoc
+              ? `Registered customer ${newCustomer.id} (${newCustomer.name}) with ${petDoc.petType} "${petDoc.name}"`
+              : `Registered customer ${newCustomer.id} (${newCustomer.name})`,
+            staff: staffName,
+          });
+          addToast(`Registered ${newCustomer.name} (${newCustomer.id})`);
+          return newCustomer;
+        } catch (err) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+          return null;
+        }
+      }
+
       try {
-        const res = await fetch('/api/ai/client-inquiry', {
+        const res = await fetch('/api/customers', {
           method: 'POST',
           headers: authHeaders(true),
           body: JSON.stringify({
-            suiteId: payload.suiteId,
-            suiteName: targetSuite?.name,
-            guestCat: targetSuite?.guestCat,
-            clientEmail: payload.clientEmail || targetSuite?.parentEmail || '',
-            inquiry: payload.inquiry,
-            logs: targetSuite?.logs || [],
+            ...customer,
+            initialPet: initialPet && initialPet.name.trim() ? initialPet : undefined,
             staff: staffName,
           }),
         });
         const json = (await res.json()) as {
-          ticket?: ClientTicket;
+          customer?: CustomerProfile;
           state?: PawOpsState;
           error?: string;
         };
-        if (!res.ok || !json.ticket) {
-          throw new Error(json.error || 'Could not triage client inquiry.');
+        if (!res.ok || !json.state || !json.customer) {
+          addToast(json.error || 'Manager PIN required to add customer', 'error');
+          return null;
         }
-
-        if (useCloud && uid) {
-          await fsCreateClientTicket(uid, json.ticket);
-          await fsAddActivity(uid, {
-            type: 'comms',
-            message:
-              json.ticket.status === 'Human Action Required'
-                ? `Flagged "Human Action Required" ticket for ${json.ticket.guestCat || json.ticket.suiteName}`
-                : `Auto-replied routine inquiry for ${json.ticket.guestCat || json.ticket.suiteName}`,
-            staff: staffName,
-          });
-        } else if (json.state) {
-          commitState(json.state);
-        }
-
-        addToast(
-          json.ticket.status === 'Human Action Required'
-            ? 'Human Action Required ticket raised for floor staff'
-            : 'Routine inquiry auto-drafted from live suite logs',
-          json.ticket.status === 'Human Action Required' ? 'error' : 'success'
-        );
-        return json.ticket;
-      } catch (err) {
-        addToast(err instanceof Error ? err.message : 'Client inquiry triage failed', 'error');
+        commitState(json.state);
+        addToast(`Registered ${json.customer.name} (${json.customer.id})`);
+        return json.customer;
+      } catch {
+        addToast('Failed to register customer', 'error');
         return null;
       }
     },
-    [authHeaders, staffName, useCloud, uid, commitState, addToast]
+    [useCloud, uid, adminToken, authHeaders, staffName, commitState, addToast]
   );
 
-  const resolveClientTicket = useCallback(
-    async (ticketId: string, draftReply?: string) => {
+  const updateCustomer = useCallback(
+    async (customerId: string, patch: Partial<CustomerPayload>): Promise<boolean> => {
       if (useCloud && uid) {
+        if (!adminToken) {
+          addToast('Manager PIN required to edit customer details', 'error');
+          return false;
+        }
         try {
-          await fsResolveClientTicket(uid, ticketId, staffName, draftReply);
+          await fsUpdateCustomer(uid, customerId, patch);
+          const existing = dataRef.current?.customers.find((c) => c.id === customerId);
           await fsAddActivity(uid, {
-            type: 'comms',
-            message: `Resolved client escalation ticket ${ticketId}`,
+            type: 'clients',
+            message: `Updated customer ${customerId} (${patch.name || existing?.name || customerId})`,
             staff: staffName,
           });
-          addToast('Ticket marked resolved');
+          addToast('Customer profile updated');
           return true;
         } catch (err) {
           setFatalError(err instanceof Error ? err : new Error(String(err)));
@@ -1679,22 +1704,285 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const res = await fetch(`/api/client-tickets/${encodeURIComponent(ticketId)}/resolve`, {
+        const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}`, {
           method: 'PATCH',
           headers: authHeaders(true),
-          body: JSON.stringify({ staff: staffName, draftReply }),
+          body: JSON.stringify({ ...patch, staff: staffName }),
         });
         const json = (await res.json()) as { state?: PawOpsState; error?: string };
-        if (!res.ok || !json.state) throw new Error(json.error || 'Could not resolve ticket');
+        if (!res.ok || !json.state) {
+          addToast(json.error || 'Manager PIN required to edit customer', 'error');
+          return false;
+        }
         commitState(json.state);
-        addToast('Ticket marked resolved');
+        addToast('Customer profile updated');
         return true;
-      } catch (err) {
-        addToast(err instanceof Error ? err.message : 'Failed to resolve ticket', 'error');
+      } catch {
+        addToast('Failed to update customer profile', 'error');
         return false;
       }
     },
-    [useCloud, uid, staffName, authHeaders, commitState, addToast]
+    [useCloud, uid, adminToken, authHeaders, staffName, commitState, addToast]
+  );
+
+  const deleteCustomer = useCallback(
+    async (customerId: string) => {
+      const linkedPetIds = (dataRef.current?.pets || [])
+        .filter((p) => p.customerId === customerId)
+        .map((p) => p.id);
+
+      if (useCloud && uid) {
+        if (!adminToken) {
+          addToast('Manager PIN required to delete customer', 'error');
+          return;
+        }
+        try {
+          await fsDeleteCustomerAndPets(uid, customerId, linkedPetIds);
+          await fsAddActivity(uid, {
+            type: 'clients',
+            message: `Removed customer ${customerId} (${linkedPetIds.length} linked pet cards)`,
+            staff: staffName,
+          });
+          addToast('Customer and linked pet cards removed', 'info');
+        } catch (err) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+        }
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}`, {
+          method: 'DELETE',
+          headers: authHeaders(true),
+          body: JSON.stringify({ staff: staffName }),
+        });
+        const json = (await res.json()) as { state?: PawOpsState; error?: string };
+        if (!res.ok || !json.state) throw new Error(json.error || 'Manager PIN required');
+        commitState(json.state);
+        addToast('Customer and linked pet cards removed', 'info');
+      } catch (err) {
+        addToast(err instanceof Error ? err.message : 'Failed to delete customer', 'error');
+      }
+    },
+    [useCloud, uid, adminToken, authHeaders, staffName, commitState, addToast]
+  );
+
+  const incrementCustomerVisit = useCallback(
+    async (customerId: string): Promise<boolean> => {
+      const target = dataRef.current?.customers.find((c) => c.id === customerId);
+      const prevVisits = target?.visitCount ?? 0;
+      const prevTier = getLoyaltyTier(prevVisits).tier;
+      const nextVisits = Math.min(10000, prevVisits + 1);
+      const nextTierInfo = getLoyaltyTier(nextVisits);
+      const meta = getEffectiveEventMeta();
+
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          customers: prev.customers.map((c) =>
+            c.id === customerId
+              ? { ...c, visitCount: nextVisits, lastVisitAt: meta.occurredAt }
+              : c
+          ),
+        };
+      });
+
+      const upgraded = nextTierInfo.tier !== prevTier;
+      addToast(
+        upgraded
+          ? `${target?.name || customerId} reached Visit #${nextVisits} — Upgraded to ${nextTierInfo.label}!`
+          : `Logged Visit #${nextVisits} for ${target?.name || customerId}`
+      );
+
+      if (useCloud && uid) {
+        try {
+          const finalCount = await fsIncrementCustomerVisit(uid, customerId, meta.occurredAt);
+          await fsAddActivity(uid, {
+            type: 'clients',
+            message: `Logged Visit #${finalCount} for ${target?.name || customerId} (${customerId})`,
+            staff: meta.actorStaff,
+          });
+          return true;
+        } catch (err) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+          return false;
+        }
+      }
+
+      try {
+        const res = await fetch(`/api/customers/${encodeURIComponent(customerId)}/visit`, {
+          method: 'POST',
+          headers: authHeaders(true),
+          body: JSON.stringify({
+            staff: meta.actorStaff,
+            occurredAt: meta.occurredAt,
+            loggedByManager: meta.loggedByManager,
+          }),
+        });
+        const json = (await res.json()) as { state?: PawOpsState; error?: string };
+        if (!res.ok || !json.state) throw new Error(json.error || 'Could not log visit');
+        commitState(json.state);
+        return true;
+      } catch (err) {
+        if (target) {
+          setData((prev) =>
+            prev
+              ? { ...prev, customers: prev.customers.map((c) => (c.id === customerId ? target : c)) }
+              : prev
+          );
+        }
+        addToast(err instanceof Error ? err.message : 'Failed to log visit', 'error');
+        return false;
+      }
+    },
+    [getEffectiveEventMeta, useCloud, uid, authHeaders, commitState, addToast]
+  );
+
+  const addPet = useCallback(
+    async (pet: PetPayload): Promise<PetProfile | null> => {
+      if (useCloud && uid) {
+        if (!adminToken) {
+          addToast('Manager PIN required to add pet cards', 'error');
+          return null;
+        }
+        const newPet: PetProfile = {
+          id: `PET-${shortUuid()}`,
+          customerId: pet.customerId,
+          petType: pet.petType === 'Cat' ? 'Cat' : 'Dog',
+          name: pet.name.trim(),
+          breed: pet.breed.trim() || 'Mixed Breed',
+          ageLabel: pet.ageLabel.trim(),
+          weightKg: pet.weightKg.trim(),
+          behaviour: pet.behaviour.trim(),
+          medicalCondition: pet.medicalCondition.trim(),
+          vaccinationName: pet.vaccinationName.trim(),
+          vaccinationDueDate: pet.vaccinationDueDate.trim(),
+          photoUrl: pet.photoUrl || '',
+        };
+        try {
+          await fsCreatePet(uid, newPet);
+          await fsAddActivity(uid, {
+            type: 'clients',
+            message: `Added ${newPet.petType} "${newPet.name}" under ${newPet.customerId}`,
+            staff: staffName,
+          });
+          addToast(`Created collector card for ${newPet.name}`);
+          return newPet;
+        } catch (err) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+          return null;
+        }
+      }
+
+      try {
+        const res = await fetch('/api/pets', {
+          method: 'POST',
+          headers: authHeaders(true),
+          body: JSON.stringify({ ...pet, staff: staffName }),
+        });
+        const json = (await res.json()) as {
+          pet?: PetProfile;
+          state?: PawOpsState;
+          error?: string;
+        };
+        if (!res.ok || !json.state || !json.pet) {
+          addToast(json.error || 'Manager PIN required to add pet', 'error');
+          return null;
+        }
+        commitState(json.state);
+        addToast(`Created collector card for ${json.pet.name}`);
+        return json.pet;
+      } catch {
+        addToast('Failed to add pet card', 'error');
+        return null;
+      }
+    },
+    [useCloud, uid, adminToken, authHeaders, staffName, commitState, addToast]
+  );
+
+  const updatePet = useCallback(
+    async (petId: string, patch: Partial<Omit<PetPayload, 'customerId'>>): Promise<boolean> => {
+      if (useCloud && uid) {
+        if (!adminToken) {
+          addToast('Manager PIN required to edit pet card', 'error');
+          return false;
+        }
+        try {
+          await fsUpdatePet(uid, petId, patch);
+          const existing = dataRef.current?.pets.find((p) => p.id === petId);
+          await fsAddActivity(uid, {
+            type: 'clients',
+            message: `Updated pet card for ${patch.name || existing?.name || petId}`,
+            staff: staffName,
+          });
+          addToast('Pet collector card updated');
+          return true;
+        } catch (err) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+          return false;
+        }
+      }
+
+      try {
+        const res = await fetch(`/api/pets/${encodeURIComponent(petId)}`, {
+          method: 'PATCH',
+          headers: authHeaders(true),
+          body: JSON.stringify({ ...patch, staff: staffName }),
+        });
+        const json = (await res.json()) as { state?: PawOpsState; error?: string };
+        if (!res.ok || !json.state) {
+          addToast(json.error || 'Manager PIN required to edit pet card', 'error');
+          return false;
+        }
+        commitState(json.state);
+        addToast('Pet collector card updated');
+        return true;
+      } catch {
+        addToast('Failed to update pet card', 'error');
+        return false;
+      }
+    },
+    [useCloud, uid, adminToken, authHeaders, staffName, commitState, addToast]
+  );
+
+  const deletePet = useCallback(
+    async (petId: string) => {
+      const existing = dataRef.current?.pets.find((p) => p.id === petId);
+      if (useCloud && uid) {
+        if (!adminToken) {
+          addToast('Manager PIN required to remove pet card', 'error');
+          return;
+        }
+        try {
+          await fsDeletePet(uid, petId);
+          await fsAddActivity(uid, {
+            type: 'clients',
+            message: `Removed pet card "${existing?.name || petId}"`,
+            staff: staffName,
+          });
+          addToast('Pet card removed', 'info');
+        } catch (err) {
+          setFatalError(err instanceof Error ? err : new Error(String(err)));
+        }
+        return;
+      }
+
+      try {
+        const res = await fetch(`/api/pets/${encodeURIComponent(petId)}`, {
+          method: 'DELETE',
+          headers: authHeaders(true),
+          body: JSON.stringify({ staff: staffName }),
+        });
+        const json = (await res.json()) as { state?: PawOpsState; error?: string };
+        if (!res.ok || !json.state) throw new Error(json.error || 'Manager PIN required');
+        commitState(json.state);
+        addToast('Pet card removed', 'info');
+      } catch (err) {
+        addToast(err instanceof Error ? err.message : 'Failed to remove pet card', 'error');
+      }
+    },
+    [useCloud, uid, adminToken, authHeaders, staffName, commitState, addToast]
   );
 
   const staffOptions = useMemo(() => {
@@ -1712,14 +2000,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       (c) => c.status === 'Clocked In' && c.date === today
     ).length;
     const empOnDuty = (data?.employees || []).filter((e) => e.status === 'On Duty').length;
+    const vaxAlertCount = (data?.pets || []).filter((p) => {
+      const st = getVaccinationStatus(p.vaccinationDueDate).status;
+      return st === 'Overdue' || st === 'Due Soon';
+    }).length;
     return {
       activeSuites: data?.suites.filter((s) => s.status === 'Occupied').length ?? 0,
       totalSuites: data?.suites.length ?? 0,
       lowStockCount: data?.inventory.filter((i) => i.stock <= i.minThreshold).length ?? 0,
       overdueTasks: data?.roster.filter((t) => getTaskStatus(t) === 'Overdue').length ?? 0,
       staffOnDuty: Math.max(clockedInToday, empOnDuty),
-      humanTicketsOpen:
-        data?.clientTickets?.filter((t) => t.status === 'Human Action Required').length ?? 0,
+      vaxAlertCount,
     };
   }, [data]);
 
@@ -1771,14 +2062,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         toggleTaskDone,
         addRosterTask,
         logHandover,
-        applyVoiceOps,
         addEmployee,
         updateEmployee,
         deleteEmployee,
         clockInShift,
         clockOutShift,
-        submitClientInquiry,
-        resolveClientTicket,
+        addCustomer,
+        updateCustomer,
+        deleteCustomer,
+        incrementCustomerVisit,
+        addPet,
+        updatePet,
+        deletePet,
       }}
     >
       {children}

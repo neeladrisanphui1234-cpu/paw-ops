@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Cat, Clock, Camera, Plus, Sparkles, ChevronRight } from 'lucide-react';
+import { Cat, Clock, Camera, Plus, ChevronRight } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import type { SuiteStatus } from '../../types';
 import { formatRelativeTime } from '../../utils/timeUtils';
@@ -67,7 +67,7 @@ export default function SuitesTab({ addModalOpen, setAddModalOpen }: SuitesTabPr
             Cat Boarding Suites
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-            Tap any suite to log care checks, capture photo proof, or generate an AI pet-parent report.
+            Tap any suite to log care checks, capture photo proof, or schedule a boarding pickup.
           </p>
         </div>
 
@@ -147,12 +147,6 @@ export default function SuitesTab({ addModalOpen, setAddModalOpen }: SuitesTabPr
                     <span className="text-xs font-semibold truncate">
                       {suite.guestCat || 'Unassigned suite'}
                     </span>
-                    {suite.aiReport && (
-                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-200 shrink-0 ml-2">
-                        <Sparkles className="w-3.5 h-3.5" />
-                        Report ready
-                      </span>
-                    )}
                   </div>
                 )}
               </div>

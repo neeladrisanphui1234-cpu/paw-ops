@@ -36,10 +36,6 @@ function makeMimeBoundary(prefix: string): string {
   return `${prefix}_${suffix}`;
 }
 
-function wrapBase64Lines(b64: string): string {
-  return b64.match(/.{1,76}/g)?.join('\r\n') || '';
-}
-
 async function uploadMultipartFileToDrive(
   accessToken: string,
   metadata: Record<string, unknown>,
@@ -214,113 +210,7 @@ export async function saveCodeAndLogicToDrive(
   };
 }
 
-function toBase64Utf8(str: string): string {
-  const bytes = new TextEncoder().encode(str);
-  const chunkSize = 0x8000;
-  const parts: string[] = [];
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    const sub = bytes.subarray(i, i + chunkSize);
-    parts.push(String.fromCharCode(...sub));
-  }
-  return btoa(parts.join(''));
-}
-
-function toBase64Url(str: string): string {
-  return toBase64Utf8(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
 const STRICT_EMAIL_RE = /^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/;
-
-export async function sendGmailMessage(
-  accessToken: string,
-  params: {
-    to: string;
-    subject: string;
-    body: string;
-    inlineImageDataUrl?: string;
-    attachmentFilename?: string;
-  }
-): Promise<{ id: string }> {
-  const cleanTo = params.to.replace(/[\r\n]+/g, '').trim();
-  const cleanSubject = params.subject.replace(/[\r\n]+/g, ' ').trim();
-  if (!cleanTo || !STRICT_EMAIL_RE.test(cleanTo)) {
-    throw new Error('A valid recipient email address is required.');
-  }
-
-  const encodedSubject = `=?UTF-8?B?${toBase64Utf8(cleanSubject || 'PawOps Update')}?=`;
-  const encodedTextBody = wrapBase64Lines(toBase64Utf8(params.body || ''));
-
-  const imageMatch =
-    params.inlineImageDataUrl &&
-    /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
-      params.inlineImageDataUrl.trim()
-    );
-
-  let rawMime: string;
-  if (imageMatch) {
-    const boundary = makeMimeBoundary('pawops_mail');
-    const mimeType = imageMatch[1];
-    const base64Body = wrapBase64Lines(imageMatch[2]);
-    const ext = mimeType.includes('png') ? 'png' : mimeType.includes('webp') ? 'webp' : 'jpg';
-    const rawFilename = params.attachmentFilename || `pawops-suite-photo.${ext}`;
-    const safeFilename = rawFilename.replace(/[\r\n"\\/;]+/g, '_').slice(0, 100) || `pawops-suite-photo.${ext}`;
-
-    rawMime = [
-      `To: ${cleanTo}`,
-      `Subject: ${encodedSubject}`,
-      'MIME-Version: 1.0',
-      `Content-Type: multipart/mixed; boundary="${boundary}"`,
-      '',
-      `--${boundary}`,
-      'Content-Type: text/plain; charset="UTF-8"',
-      'Content-Transfer-Encoding: base64',
-      '',
-      encodedTextBody,
-      '',
-      `--${boundary}`,
-      `Content-Type: ${mimeType}; name="${safeFilename}"`,
-      'Content-Transfer-Encoding: base64',
-      `Content-Disposition: attachment; filename="${safeFilename}"`,
-      '',
-      base64Body,
-      '',
-      `--${boundary}--`,
-    ].join('\r\n');
-  } else {
-    rawMime = [
-      `To: ${cleanTo}`,
-      `Subject: ${encodedSubject}`,
-      'MIME-Version: 1.0',
-      'Content-Type: text/plain; charset="UTF-8"',
-      'Content-Transfer-Encoding: base64',
-      '',
-      encodedTextBody,
-    ].join('\r\n');
-  }
-
-  const res = await fetch('https://gmail.googleapis.com/gmail/v1/users/me/messages/send', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      raw: toBase64Url(rawMime),
-    }),
-  });
-
-  if (res.status === 401) {
-    clearCachedWorkspaceToken();
-    throw new WorkspaceTokenExpiredError();
-  }
-
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gmail send failed (${res.status}): ${errText.slice(0, 180)}`);
-  }
-
-  return (await res.json()) as { id: string };
-}
 
 export interface CalendarEventItem {
   id: string;

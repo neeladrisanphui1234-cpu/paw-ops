@@ -1,7 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
   Search,
-  Camera,
   Package,
   Minus,
   Plus,
@@ -116,8 +115,8 @@ export default function InventoryTab({ searchInputRef, snapOpen, setSnapOpen }: 
             onClick={() => setSnapOpen(true)}
             className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#FC8019] hover:bg-[#E56E0C] text-white text-xs font-bold shadow-sm whitespace-nowrap shrink-0 spring-press"
           >
-            <Camera className="w-4 h-4" />
-            <span>Snap Item</span>
+            <PackagePlus className="w-4 h-4" />
+            <span>Add Item</span>
           </button>
         </div>
 
@@ -163,7 +162,7 @@ export default function InventoryTab({ searchInputRef, snapOpen, setSnapOpen }: 
           <Package className="w-8 h-8 text-slate-400 mx-auto" />
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">No matching shelf items</h3>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Try clearing your filter or use Snap Item to photograph and register a new SKU.
+            Try clearing your filter or use Add Item to register a new SKU.
           </p>
         </div>
       ) : (

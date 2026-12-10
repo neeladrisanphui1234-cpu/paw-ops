@@ -68,7 +68,7 @@ export interface CatSuite {
   lastCheckAt: string;
   lastAction: SuiteLastAction;
   photoUrl: string;
-  aiReport: string;
+  aiReport?: string;
   logs: SuiteLogEntry[];
   createdAt?: string;
   updatedAt?: string;
@@ -117,69 +117,46 @@ export interface HandoverEntry {
 export interface ActivityEntry {
   id: string;
   ownerId?: string;
-  type: 'suite' | 'inventory' | 'roster' | 'handover' | 'voice' | 'employee' | 'comms';
+  type: 'suite' | 'inventory' | 'roster' | 'handover' | 'voice' | 'employee' | 'comms' | 'clients';
   message: string;
   staff: string;
   timestamp: string;
   createdAt?: string;
 }
 
-export interface ClientTicket {
+export type PetType = 'Dog' | 'Cat';
+
+export interface CustomerProfile {
   id: string;
   ownerId?: string;
-  suiteId: string;
-  suiteName: string;
-  guestCat: string;
-  clientEmail: string;
-  inquiry: string;
-  draftReply: string;
-  status: 'Auto-Replied' | 'Human Action Required' | 'Resolved';
-  escalationReason: string;
-  escalationProbability: number;
-  timestamp?: string;
-  createdAt: string;
-  resolvedAt: string | null;
-  handledBy?: string;
+  name: string;
+  phone: string;
+  email: string;
+  visitCount: number;
+  lastVisitAt: string;
+  emergencyVetName: string;
+  emergencyVetPhone: string;
+  notes: string;
+  createdAt?: string;
   updatedAt?: string;
 }
 
-export interface ChatGroundingLink {
-  title: string;
-  uri: string;
-  snippet?: string;
-}
-
-export interface ChatMessage {
+export interface PetProfile {
   id: string;
   ownerId?: string;
-  role: 'user' | 'model';
-  text: string;
-  timestamp: string;
+  customerId: string;
+  petType: PetType;
+  name: string;
+  breed: string;
+  ageLabel: string;
+  weightKg: string;
+  behaviour: string;
+  medicalCondition: string;
+  vaccinationName: string;
+  vaccinationDueDate: string;
+  photoUrl: string;
   createdAt?: string;
-  groundingLinks?: ChatGroundingLink[];
-}
-
-export interface DecisionTriageResult {
-  vetEscalation: {
-    probability: number;
-    confidence: number;
-    recommended: boolean;
-  };
-  assignedTier: {
-    choice: string;
-    label: string;
-    confidence: number;
-    probabilities: Record<string, number>;
-  };
-  urgencyScore: {
-    score: number;
-    maxScore: number;
-    normalized: number;
-    confidence: number;
-    topLabel: string;
-    legend: Record<string, string>;
-    probabilities: Record<string, number>;
-  };
+  updatedAt?: string;
 }
 
 export interface PawOpsState {
@@ -190,19 +167,11 @@ export interface PawOpsState {
   activity: ActivityEntry[];
   employees: EmployeeCard[];
   checkins: ShiftCheckIn[];
-  clientTickets: ClientTicket[];
+  customers: CustomerProfile[];
+  pets: PetProfile[];
 }
 
-export interface VoiceOpsResult {
-  transcript: string;
-  suiteUpdates: Array<{ suiteId: string; action: CareAction }>;
-  inventoryDeductions: Array<{ skuId: string; quantity: number }>;
-  summary: string;
-  hmacSig?: string;
-  hmacExp?: number;
-}
-
-export type ActiveTab = 'suites' | 'inventory' | 'roster' | 'handover' | 'copilot';
+export type ActiveTab = 'suites' | 'inventory' | 'clients' | 'roster' | 'handover';
 
 export type TaskStatus = 'Upcoming' | 'Due Soon' | 'Overdue' | 'Completed';
 

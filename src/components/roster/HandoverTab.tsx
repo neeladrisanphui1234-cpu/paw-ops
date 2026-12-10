@@ -5,8 +5,6 @@ import {
   Clock,
   Send,
   Share2,
-  Sparkles,
-  Loader2,
   Activity,
   Copy,
   Users,
@@ -14,7 +12,6 @@ import {
   XCircle,
   Download,
   FolderUp,
-  ShieldAlert,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { exportAllPawOpsCsv } from '../../utils/csvExport';
@@ -24,8 +21,6 @@ import DriveBackupModal from '../ui/DriveBackupModal';
 export default function HandoverTab() {
   const { data, metrics, staffName, isAdmin, logHandover, addToast } = useApp();
   const [notes, setNotes] = useState('');
-  const [briefing, setBriefing] = useState<string[]>([]);
-  const [loadingBriefing, setLoadingBriefing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [driveModalOpen, setDriveModalOpen] = useState(false);
 
@@ -81,54 +76,6 @@ export default function HandoverTab() {
     }
   };
 
-  const handleAiBriefing = async () => {
-    setLoadingBriefing(true);
-    try {
-      const res = await fetch('/api/ai/shift-briefing', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contextSnapshot: data
-            ? {
-                occupiedSuites: data.suites
-                  .filter((s) => s.status === 'Occupied')
-                  .map((s) => ({
-                    id: s.id,
-                    name: s.name,
-                    guestCat: s.guestCat,
-                    lastAction: s.lastAction,
-                  })),
-                lowStock: data.inventory
-                  .filter((i) => i.stock <= i.minThreshold)
-                  .map((i) => ({
-                    id: i.id,
-                    name: i.name,
-                    stock: i.stock,
-                    minThreshold: i.minThreshold,
-                  })),
-                overdueTasks: data.roster
-                  .filter((t) => !t.completed && new Date(t.dueIso).getTime() < Date.now())
-                  .map((t) => ({
-                    title: t.title,
-                    assignedTo: t.assignedTo,
-                    dueTime: t.dueTime,
-                  })),
-                recentActivity: data.activity.slice(0, 12),
-              }
-            : undefined,
-        }),
-      });
-      const json = (await res.json()) as { bullets?: string[]; error?: string };
-      if (!res.ok) throw new Error(json.error || 'Failed to generate AI shift briefing.');
-      setBriefing(json.bullets || []);
-      addToast('AI Shift Briefing ready');
-    } catch (err) {
-      addToast(err instanceof Error ? err.message : 'Could not generate shift briefing', 'error');
-    } finally {
-      setLoadingBriefing(false);
-    }
-  };
-
   const summaryTiles = [
     {
       id: 'suites',
@@ -171,7 +118,7 @@ export default function HandoverTab() {
           Owner Master View &amp; Shift Handover
         </h2>
         <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-          At-a-glance floor health, Excel/CSV exports, Gemini shift digest, and full audit trail.
+          At-a-glance floor health, Excel/CSV exports, Google Drive backup, and full audit trail.
         </p>
       </div>
 
@@ -267,71 +214,12 @@ export default function HandoverTab() {
             );
           })}
         </div>
-
-        {metrics.humanTicketsOpen > 0 && (
-          <div className="rounded-xl bg-red-500/20 border border-red-400/60 px-4 py-2.5 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-bold text-red-100">
-              <ShieldAlert className="w-4 h-4 text-red-300 shrink-0" />
-              <span>
-                {metrics.humanTicketsOpen} pet-parent inquiry{' '}
-                {metrics.humanTicketsOpen === 1 ? 'ticket requires' : 'tickets require'} human
-                staff action in Ops AI &rarr; Client Comms.
-              </span>
-            </div>
-            <span className="px-2.5 py-0.5 rounded-md bg-red-500 text-white text-[11px] font-mono font-bold tabular-nums shrink-0">
-              {metrics.humanTicketsOpen} OPEN
-            </span>
-          </div>
-        )}
       </section>
 
       {/* Main 2-Column Split on Desktop */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left: AI Shift Briefing + Handover Composer */}
+        {/* Left: Handover Composer */}
         <div className="lg:col-span-7 space-y-5">
-          {/* AI Shift Briefing */}
-          <div className="bg-white dark:bg-[#161B22] rounded-2xl p-5 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#FC8019]" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  AI Shift Briefing
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={handleAiBriefing}
-                disabled={loadingBriefing}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-xs font-bold whitespace-nowrap spring-press disabled:opacity-60"
-              >
-                {loadingBriefing ? (
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                ) : (
-                  <Sparkles className="w-4 h-4 text-[#FC8019]" />
-                )}
-                {loadingBriefing ? 'Summarizing Shift...' : 'Generate 3-Bullet Digest'}
-              </button>
-            </div>
-
-            {briefing.length > 0 ? (
-              <ul className="space-y-2.5 text-sm text-slate-700 dark:text-slate-200 pt-1">
-                {briefing.map((bullet, idx) => (
-                  <li key={idx} className="flex items-start gap-2.5 leading-relaxed">
-                    <span className="font-mono text-xs font-bold text-[#FC8019] mt-0.5 tabular-nums">
-                      0{idx + 1}.
-                    </span>
-                    <span>{bullet}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Generate a concise 3-bullet manager digest summarizing today&rsquo;s suite care logs,
-                low-stock items, and overdue roster tasks.
-              </p>
-            )}
-          </div>
-
           {/* Shift Handover Notes Box */}
           <form
             onSubmit={handleLog}

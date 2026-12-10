@@ -19,13 +19,13 @@ import { db, handleFirestoreError, OperationType } from '../firebase';
 import type {
   ActivityEntry,
   CatSuite,
-  ChatMessage,
-  ClientTicket,
+  CustomerProfile,
   EmployeeCard,
   HandoverEntry,
   HierarchyLabel,
   InventoryItem,
   PawOpsState,
+  PetProfile,
   RosterTask,
   ShiftCheckIn,
   SuiteLastAction,
@@ -233,24 +233,67 @@ export async function bootstrapWorkspaceIfNeeded(uid: string, seed: PawOpsState)
           createdAt: nowTs,
         });
       }
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, metaPath);
+  }
+}
 
-      for (const tkt of (seed.clientTickets || []).slice(0, 40)) {
-        const id = safeId(tkt.id, 'TKT');
-        tx.set(doc(db, 'users', uid, 'clientTickets', id), {
+export async function bootstrapClientsIfNeeded(uid: string, seed: PawOpsState): Promise<void> {
+  const metaPath = `users/${uid}/meta/clientsBootstrap`;
+  const metaRef = doc(db, 'users', uid, 'meta', 'clientsBootstrap');
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(metaRef);
+      if (snap.exists()) return;
+
+      const nowTs = serverTimestamp();
+      tx.set(metaRef, {
+        ownerId: uid,
+        seeded: true,
+        createdAt: nowTs,
+      });
+
+      const validCustomerIds = new Set<string>();
+      for (const c of (seed.customers || []).slice(0, 40)) {
+        const id = safeId(c.id, 'PAW');
+        validCustomerIds.add(id);
+        tx.set(doc(db, 'users', uid, 'customers', id), {
           id,
           ownerId: uid,
-          suiteId: clampStr(tkt.suiteId, 64),
-          suiteName: clampNonEmpty(tkt.suiteName, 80, 'Boarding Suite'),
-          guestCat: clampStr(tkt.guestCat, 80),
-          clientEmail: clampStr(tkt.clientEmail, 160),
-          inquiry: clampNonEmpty(tkt.inquiry, 1200, 'Status check'),
-          draftReply: clampNonEmpty(tkt.draftReply, 2400, 'Thank you for checking in.'),
-          status: tkt.status,
-          escalationReason: clampStr(tkt.escalationReason, 400),
-          escalationProbability: Math.max(0, Math.min(1, Number(tkt.escalationProbability || 0))),
-          timestamp: clampNonEmpty(tkt.createdAt, 64, new Date().toISOString()),
-          resolvedAt: tkt.resolvedAt ? clampStr(tkt.resolvedAt, 64) : null,
-          handledBy: clampStr(tkt.handledBy, 80),
+          name: clampNonEmpty(c.name, 80, 'Customer'),
+          phone: clampStr(c.phone, 32),
+          email: clampStr(c.email, 160),
+          visitCount: Math.max(0, Math.min(10000, Math.round(Number(c.visitCount ?? 0)))),
+          lastVisitAt: clampStr(c.lastVisitAt, 64),
+          emergencyVetName: clampStr(c.emergencyVetName, 120),
+          emergencyVetPhone: clampStr(c.emergencyVetPhone, 32),
+          notes: clampStr(c.notes, 400),
+          createdAt: nowTs,
+          updatedAt: nowTs,
+        });
+      }
+
+      for (const p of (seed.pets || []).slice(0, 60)) {
+        const custId = safeId(p.customerId, 'PAW');
+        if (!validCustomerIds.has(custId)) continue;
+        const id = safeId(p.id, 'PET');
+        tx.set(doc(db, 'users', uid, 'pets', id), {
+          id,
+          ownerId: uid,
+          customerId: custId,
+          petType: p.petType === 'Cat' ? 'Cat' : 'Dog',
+          name: clampNonEmpty(p.name, 80, 'Pet'),
+          breed: clampNonEmpty(p.breed, 80, 'Mixed Breed'),
+          ageLabel: clampStr(p.ageLabel, 40),
+          weightKg: clampStr(p.weightKg, 20),
+          behaviour: clampStr(p.behaviour, 240),
+          medicalCondition: clampStr(p.medicalCondition, 300),
+          vaccinationName: clampStr(p.vaccinationName, 100),
+          vaccinationDueDate: /^\d{4}-\d{2}-\d{2}$/.test(p.vaccinationDueDate || '')
+            ? p.vaccinationDueDate
+            : '',
+          photoUrl: clampStr(p.photoUrl, 250000),
           createdAt: nowTs,
           updatedAt: nowTs,
         });
@@ -271,7 +314,8 @@ export function subscribeWorkspace(
     onRoster: (items: RosterTask[]) => void;
     onHandovers: (items: HandoverEntry[]) => void;
     onActivity: (items: ActivityEntry[]) => void;
-    onClientTickets: (items: ClientTicket[]) => void;
+    onCustomers: (items: CustomerProfile[]) => void;
+    onPets: (items: PetProfile[]) => void;
     onError: (err: Error) => void;
   }
 ): () => void {
@@ -324,25 +368,13 @@ export function subscribeWorkspace(
   watchCol<ActivityEntry>('activity', callbacks.onActivity, (a, b) =>
     tsMs(b.timestamp) - tsMs(a.timestamp)
   );
-  watchCol<ClientTicket>(
-    'clientTickets',
-    callbacks.onClientTickets,
-    (a, b) => tsMs(b.createdAt) - tsMs(a.createdAt),
-    (raw) => ({
-      id: String(raw.id || ''),
-      suiteId: String(raw.suiteId || ''),
-      suiteName: String(raw.suiteName || ''),
-      guestCat: String(raw.guestCat || ''),
-      clientEmail: String(raw.clientEmail || ''),
-      inquiry: String(raw.inquiry || ''),
-      draftReply: String(raw.draftReply || ''),
-      status: raw.status as ClientTicket['status'],
-      escalationReason: String(raw.escalationReason || ''),
-      escalationProbability: Number(raw.escalationProbability || 0),
-      createdAt: String(raw.timestamp || new Date().toISOString()),
-      resolvedAt: raw.resolvedAt ? String(raw.resolvedAt) : null,
-      handledBy: String(raw.handledBy || ''),
-    })
+  watchCol<CustomerProfile>('customers', callbacks.onCustomers, (a, b) =>
+    b.id.localeCompare(a.id)
+  );
+  watchCol<PetProfile>('pets', callbacks.onPets, (a, b) =>
+    a.customerId !== b.customerId
+      ? a.customerId.localeCompare(b.customerId)
+      : a.name.localeCompare(b.name)
   );
 
   return () => {
@@ -549,7 +581,7 @@ export async function fsUpdateSuiteDetails(
   uid: string,
   suiteId: string,
   patch: Partial<
-    Pick<CatSuite, 'status' | 'guestCat' | 'parentEmail' | 'careInstructions' | 'photoUrl' | 'aiReport'>
+    Pick<CatSuite, 'status' | 'guestCat' | 'parentEmail' | 'careInstructions' | 'photoUrl'>
   >
 ): Promise<void> {
   const path = `users/${uid}/suites/${suiteId}`;
@@ -561,7 +593,6 @@ export async function fsUpdateSuiteDetails(
   if (patch.parentEmail !== undefined) payload.parentEmail = clampStr(patch.parentEmail, 160);
   if (patch.careInstructions !== undefined) payload.careInstructions = clampStr(patch.careInstructions, 360);
   if (patch.photoUrl !== undefined) payload.photoUrl = clampStr(patch.photoUrl, 250000);
-  if (patch.aiReport !== undefined) payload.aiReport = clampStr(patch.aiReport, 700);
 
   try {
     await updateDoc(doc(db, 'users', uid, 'suites', suiteId), payload);
@@ -741,25 +772,150 @@ export async function fsCreateHandover(uid: string, entry: HandoverEntry): Promi
   }
 }
 
-export async function fsCreateClientTicket(uid: string, ticket: ClientTicket): Promise<void> {
-  const id = safeId(ticket.id, 'TKT');
-  const path = `users/${uid}/clientTickets/${id}`;
+export async function fsCreateCustomer(
+  uid: string,
+  customer: CustomerProfile,
+  initialPet?: PetProfile | null
+): Promise<void> {
+  const id = safeId(customer.id, 'PAW');
+  const path = `users/${uid}/customers/${id}`;
   try {
-    await setDoc(doc(db, 'users', uid, 'clientTickets', id), {
+    const batch = writeBatch(db);
+    const nowTs = serverTimestamp();
+    batch.set(doc(db, 'users', uid, 'customers', id), {
       id,
       ownerId: uid,
-      suiteId: clampStr(ticket.suiteId, 64),
-      suiteName: clampNonEmpty(ticket.suiteName, 80, 'Boarding Suite'),
-      guestCat: clampStr(ticket.guestCat, 80),
-      clientEmail: clampStr(ticket.clientEmail, 160),
-      inquiry: clampNonEmpty(ticket.inquiry, 1200, 'Client message'),
-      draftReply: clampNonEmpty(ticket.draftReply, 2400, 'Reply drafted.'),
-      status: ticket.status,
-      escalationReason: clampStr(ticket.escalationReason, 400),
-      escalationProbability: Math.max(0, Math.min(1, Number(ticket.escalationProbability || 0))),
-      timestamp: clampNonEmpty(ticket.createdAt, 64, new Date().toISOString()),
-      resolvedAt: ticket.resolvedAt ? clampStr(ticket.resolvedAt, 64) : null,
-      handledBy: clampStr(ticket.handledBy, 80),
+      name: clampNonEmpty(customer.name, 80, 'Customer'),
+      phone: clampStr(customer.phone, 32),
+      email: clampStr(customer.email, 160),
+      visitCount: Math.max(0, Math.min(10000, Math.round(Number(customer.visitCount ?? 0)))),
+      lastVisitAt: clampStr(customer.lastVisitAt, 64),
+      emergencyVetName: clampStr(customer.emergencyVetName, 120),
+      emergencyVetPhone: clampStr(customer.emergencyVetPhone, 32),
+      notes: clampStr(customer.notes, 400),
+      createdAt: nowTs,
+      updatedAt: nowTs,
+    });
+    if (initialPet) {
+      const petId = safeId(initialPet.id, 'PET');
+      batch.set(doc(db, 'users', uid, 'pets', petId), {
+        id: petId,
+        ownerId: uid,
+        customerId: id,
+        petType: initialPet.petType === 'Cat' ? 'Cat' : 'Dog',
+        name: clampNonEmpty(initialPet.name, 80, 'Pet'),
+        breed: clampNonEmpty(initialPet.breed, 80, 'Mixed Breed'),
+        ageLabel: clampStr(initialPet.ageLabel, 40),
+        weightKg: clampStr(initialPet.weightKg, 20),
+        behaviour: clampStr(initialPet.behaviour, 240),
+        medicalCondition: clampStr(initialPet.medicalCondition, 300),
+        vaccinationName: clampStr(initialPet.vaccinationName, 100),
+        vaccinationDueDate: /^\d{4}-\d{2}-\d{2}$/.test(initialPet.vaccinationDueDate || '')
+          ? initialPet.vaccinationDueDate
+          : '',
+        photoUrl: clampStr(initialPet.photoUrl, 250000),
+        createdAt: nowTs,
+        updatedAt: nowTs,
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
+  }
+}
+
+export async function fsUpdateCustomer(
+  uid: string,
+  customerId: string,
+  patch: Partial<Omit<CustomerProfile, 'id' | 'ownerId'>>
+): Promise<void> {
+  const path = `users/${uid}/customers/${customerId}`;
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.name !== undefined) payload.name = clampNonEmpty(patch.name, 80, 'Customer');
+  if (patch.phone !== undefined) payload.phone = clampStr(patch.phone, 32);
+  if (patch.email !== undefined) payload.email = clampStr(patch.email, 160);
+  if (patch.visitCount !== undefined) {
+    payload.visitCount = Math.max(0, Math.min(10000, Math.round(Number(patch.visitCount))));
+  }
+  if (patch.lastVisitAt !== undefined) payload.lastVisitAt = clampStr(patch.lastVisitAt, 64);
+  if (patch.emergencyVetName !== undefined) {
+    payload.emergencyVetName = clampStr(patch.emergencyVetName, 120);
+  }
+  if (patch.emergencyVetPhone !== undefined) {
+    payload.emergencyVetPhone = clampStr(patch.emergencyVetPhone, 32);
+  }
+  if (patch.notes !== undefined) payload.notes = clampStr(patch.notes, 400);
+
+  try {
+    await updateDoc(doc(db, 'users', uid, 'customers', customerId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function fsIncrementCustomerVisit(
+  uid: string,
+  customerId: string,
+  visitIso: string
+): Promise<number> {
+  const path = `users/${uid}/customers/${customerId}`;
+  const ref = doc(db, 'users', uid, 'customers', customerId);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw new Error('Customer record not found.');
+      const current = snap.data() as CustomerProfile;
+      const nextCount = Math.min(10000, Number(current.visitCount || 0) + 1);
+      tx.update(ref, {
+        visitCount: nextCount,
+        lastVisitAt: clampNonEmpty(visitIso, 64, new Date().toISOString()),
+        updatedAt: serverTimestamp(),
+      });
+      return nextCount;
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.UPDATE, path);
+  }
+}
+
+export async function fsDeleteCustomerAndPets(
+  uid: string,
+  customerId: string,
+  linkedPetIds: string[]
+): Promise<void> {
+  const path = `users/${uid}/customers/${customerId}`;
+  try {
+    const batch = writeBatch(db);
+    for (const petId of linkedPetIds) {
+      batch.delete(doc(db, 'users', uid, 'pets', petId));
+    }
+    batch.delete(doc(db, 'users', uid, 'customers', customerId));
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function fsCreatePet(uid: string, pet: PetProfile): Promise<void> {
+  const id = safeId(pet.id, 'PET');
+  const path = `users/${uid}/pets/${id}`;
+  try {
+    await setDoc(doc(db, 'users', uid, 'pets', id), {
+      id,
+      ownerId: uid,
+      customerId: safeId(pet.customerId, 'PAW'),
+      petType: pet.petType === 'Cat' ? 'Cat' : 'Dog',
+      name: clampNonEmpty(pet.name, 80, 'Pet'),
+      breed: clampNonEmpty(pet.breed, 80, 'Mixed Breed'),
+      ageLabel: clampStr(pet.ageLabel, 40),
+      weightKg: clampStr(pet.weightKg, 20),
+      behaviour: clampStr(pet.behaviour, 240),
+      medicalCondition: clampStr(pet.medicalCondition, 300),
+      vaccinationName: clampStr(pet.vaccinationName, 100),
+      vaccinationDueDate: /^\d{4}-\d{2}-\d{2}$/.test(pet.vaccinationDueDate || '')
+        ? pet.vaccinationDueDate
+        : '',
+      photoUrl: clampStr(pet.photoUrl, 250000),
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
@@ -768,112 +924,43 @@ export async function fsCreateClientTicket(uid: string, ticket: ClientTicket): P
   }
 }
 
-export async function fsResolveClientTicket(
+export async function fsUpdatePet(
   uid: string,
-  ticketId: string,
-  handledBy: string,
-  draftReply?: string
+  petId: string,
+  patch: Partial<Omit<PetProfile, 'id' | 'ownerId' | 'customerId'>>
 ): Promise<void> {
-  const path = `users/${uid}/clientTickets/${ticketId}`;
-  const ref = doc(db, 'users', uid, 'clientTickets', ticketId);
-  try {
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      if (!snap.exists()) throw new Error('Client ticket not found.');
-      const existing = snap.data() as ClientTicket;
-      if (existing.status === 'Resolved') throw new Error('Client ticket is already resolved.');
+  const path = `users/${uid}/pets/${petId}`;
+  const payload: Record<string, unknown> = { updatedAt: serverTimestamp() };
+  if (patch.petType !== undefined) payload.petType = patch.petType === 'Cat' ? 'Cat' : 'Dog';
+  if (patch.name !== undefined) payload.name = clampNonEmpty(patch.name, 80, 'Pet');
+  if (patch.breed !== undefined) payload.breed = clampNonEmpty(patch.breed, 80, 'Mixed Breed');
+  if (patch.ageLabel !== undefined) payload.ageLabel = clampStr(patch.ageLabel, 40);
+  if (patch.weightKg !== undefined) payload.weightKg = clampStr(patch.weightKg, 20);
+  if (patch.behaviour !== undefined) payload.behaviour = clampStr(patch.behaviour, 240);
+  if (patch.medicalCondition !== undefined) {
+    payload.medicalCondition = clampStr(patch.medicalCondition, 300);
+  }
+  if (patch.vaccinationName !== undefined) {
+    payload.vaccinationName = clampStr(patch.vaccinationName, 100);
+  }
+  if (patch.vaccinationDueDate !== undefined) {
+    payload.vaccinationDueDate = /^\d{4}-\d{2}-\d{2}$/.test(patch.vaccinationDueDate)
+      ? patch.vaccinationDueDate
+      : '';
+  }
+  if (patch.photoUrl !== undefined) payload.photoUrl = clampStr(patch.photoUrl, 250000);
 
-      const payload: Record<string, unknown> = {
-        status: 'Resolved',
-        resolvedAt: new Date().toISOString(),
-        handledBy: clampStr(handledBy, 80),
-        updatedAt: serverTimestamp(),
-      };
-      if (draftReply && draftReply.trim() && existing.status === 'Human Action Required') {
-        payload.draftReply = clampNonEmpty(draftReply, 2400, 'Resolved');
-      }
-      tx.update(ref, payload);
-    });
+  try {
+    await updateDoc(doc(db, 'users', uid, 'pets', petId), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.UPDATE, path);
   }
 }
 
-export function subscribeChatMessages(
-  uid: string,
-  onMessages: (messages: ChatMessage[]) => void,
-  onError: (err: Error) => void
-): () => void {
-  const path = `users/${uid}/chatMessages`;
-  const q = query(
-    collection(db, 'users', uid, 'chatMessages'),
-    where('ownerId', '==', uid),
-    limit(500)
-  );
-  return onSnapshot(
-    q,
-    (snap) => {
-      const list = snap.docs
-        .map((d) => {
-          const raw = d.data() as {
-            id: string;
-            role: 'user' | 'model';
-            text: string;
-            createdAt?: { toDate?: () => Date } | null;
-          };
-          const ms = raw.createdAt?.toDate ? raw.createdAt.toDate().getTime() : Date.now();
-          const ts = new Date(ms).toISOString();
-          return {
-            id: raw.id || d.id,
-            role: raw.role,
-            text: raw.text,
-            timestamp: ts,
-            _ms: ms,
-          };
-        })
-        .sort((a, b) => (a._ms !== b._ms ? a._ms - b._ms : a.id.localeCompare(b.id)))
-        .map(({ _ms: _ignored, ...msg }) => msg satisfies ChatMessage);
-      onMessages(list);
-    },
-    (err) => {
-      try {
-        handleFirestoreError(err, OperationType.LIST, path);
-      } catch (wrapped) {
-        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
-      }
-    }
-  );
-}
-
-export async function fsAddChatMessage(
-  uid: string,
-  msg: { id: string; role: 'user' | 'model'; text: string }
-): Promise<void> {
-  const id = safeId(msg.id, 'MSG');
-  const path = `users/${uid}/chatMessages/${id}`;
+export async function fsDeletePet(uid: string, petId: string): Promise<void> {
+  const path = `users/${uid}/pets/${petId}`;
   try {
-    await setDoc(doc(db, 'users', uid, 'chatMessages', id), {
-      id,
-      ownerId: uid,
-      role: msg.role,
-      text: clampNonEmpty(msg.text, 4000, '...'),
-      createdAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.CREATE, path);
-  }
-}
-
-export async function fsClearChatMessages(uid: string, messageIds: string[]): Promise<void> {
-  const path = `users/${uid}/chatMessages`;
-  try {
-    for (let i = 0; i < messageIds.length; i += 450) {
-      const batch = writeBatch(db);
-      for (const id of messageIds.slice(i, i + 450)) {
-        batch.delete(doc(db, 'users', uid, 'chatMessages', id));
-      }
-      await batch.commit();
-    }
+    await deleteDoc(doc(db, 'users', uid, 'pets', petId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
   }

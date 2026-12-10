@@ -51,7 +51,6 @@ export function exportAllPawOpsCsv(state: PawOpsState): { fileCount: number; fil
         '',
         '',
         '',
-        'No',
       ]);
     } else {
       for (const log of suite.logs) {
@@ -67,7 +66,6 @@ export function exportAllPawOpsCsv(state: PawOpsState): { fileCount: number; fil
           log.staff,
           log.loggedByManager ? 'Yes' : 'No',
           log.managerName || '',
-          suite.aiReport ? 'Yes' : 'No',
         ]);
       }
     }
@@ -85,7 +83,6 @@ export function exportAllPawOpsCsv(state: PawOpsState): { fileCount: number; fil
       'Staff',
       'Logged By Manager',
       'Manager Name',
-      'AI Report Ready',
     ],
     suiteRows
   );
@@ -156,7 +153,7 @@ export function exportAllPawOpsCsv(state: PawOpsState): { fileCount: number; fil
     staffRows
   );
 
-  // 4. Handover, Audit Feed & Client Tickets CSV
+  // 4. Handover & Audit Feed CSV
   const auditRows: Array<Array<unknown>> = [];
   for (const ho of state.handovers || []) {
     auditRows.push(['Handover Note', ho.id, ho.staff, ho.timestamp, 'Logged', ho.notes]);
@@ -164,19 +161,72 @@ export function exportAllPawOpsCsv(state: PawOpsState): { fileCount: number; fil
   for (const act of state.activity || []) {
     auditRows.push(['Audit Feed', act.id, act.staff, act.timestamp, act.type, act.message]);
   }
-  for (const tkt of state.clientTickets || []) {
-    auditRows.push([
-      'Client Ticket',
-      tkt.id,
-      tkt.handledBy || 'Ops Copilot',
-      tkt.createdAt,
-      tkt.status,
-      `${tkt.suiteName} (${tkt.clientEmail || 'No email'}): ${tkt.inquiry}`,
-    ]);
-  }
   const handoverCsv = buildCsv(
     ['Section', 'ID', 'Staff', 'Timestamp', 'Category / Status', 'Details'],
     auditRows
+  );
+
+  // 5. Customers & Pet Collector Cards CSV
+  const customerById = new Map((state.customers || []).map((c) => [c.id, c]));
+  const customersCsv = buildCsv(
+    [
+      'Customer ID',
+      'Owner Name',
+      'Phone',
+      'Email',
+      'Visit Count',
+      'Last Visit At',
+      'Emergency Vet Clinic',
+      'Emergency Vet Phone',
+      'Notes',
+    ],
+    (state.customers || []).map((c) => [
+      c.id,
+      c.name,
+      c.phone,
+      c.email,
+      c.visitCount,
+      c.lastVisitAt,
+      c.emergencyVetName,
+      c.emergencyVetPhone,
+      c.notes,
+    ])
+  );
+
+  const petsCsv = buildCsv(
+    [
+      'Pet ID',
+      'Customer ID',
+      'Owner Name',
+      'Owner Visits',
+      'Pet Type',
+      'Pet Name',
+      'Breed',
+      'Age',
+      'Weight',
+      'Behaviour',
+      'Medical Condition',
+      'Vaccination',
+      'Vaccination Due Date',
+    ],
+    (state.pets || []).map((p) => {
+      const owner = customerById.get(p.customerId);
+      return [
+        p.id,
+        p.customerId,
+        owner?.name || '',
+        owner?.visitCount ?? 0,
+        p.petType,
+        p.name,
+        p.breed,
+        p.ageLabel,
+        p.weightKg,
+        p.behaviour,
+        p.medicalCondition,
+        p.vaccinationName,
+        p.vaccinationDueDate,
+      ];
+    })
   );
 
   const files = [
@@ -184,6 +234,8 @@ export function exportAllPawOpsCsv(state: PawOpsState): { fileCount: number; fil
     { name: `pawops-inventory-stock-${dateTag}.csv`, content: inventoryCsv },
     { name: `pawops-staff-checkins-tasks-${dateTag}.csv`, content: staffCsv },
     { name: `pawops-handover-audit-feed-${dateTag}.csv`, content: handoverCsv },
+    { name: `pawops-customers-${dateTag}.csv`, content: customersCsv },
+    { name: `pawops-pets-${dateTag}.csv`, content: petsCsv },
   ];
 
   files.forEach((f, idx) => {
